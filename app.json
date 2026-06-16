@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Click & Count",
+    "slug": "click-and-count",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "click-and-count",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.maesto.clickandcount"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#121212",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.maesto.clickandcount"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ]
+  },
+  "react-native-google-mobile-ads": {
+    "android_app_id": "ca-app-pub-2103961902271284~6711419598",
+    "ios_app_id": "ca-app-pub-3940256099942544~1458002511"
+  }
+}

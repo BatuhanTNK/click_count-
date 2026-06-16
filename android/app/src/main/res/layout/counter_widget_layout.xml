@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="@drawable/widget_background"
+    android:gravity="center">
+
+    <!-- Counter Title -->
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Sayaç"
+        android:textColor="#A0A0B0"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:layout_marginBottom="4dp"/>
+
+    <!-- Counter Value -->
+    <TextView
+        android:id="@+id/widget_value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="0"
+        android:textColor="#FFFFFF"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="2dp"/>
+
+    <!-- Counter Info (e.g. Goal/Streak) -->
+    <TextView
+        android:id="@+id/widget_info"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Hedef Yok"
+        android:textColor="#606070"
+        android:textSize="10sp"
+        android:layout_marginBottom="8dp"/>
+
+    <!-- Action Buttons -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center">
+
+        <Button
+            android:id="@+id/btn_decrement"
+            android:layout_width="44dp"
+            android:layout_height="36dp"
+            android:text="-"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:background="@drawable/widget_button_background"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_marginRight="8dp"/>
+
+        <Button
+            android:id="@+id/btn_increment"
+            android:layout_width="44dp"
+            android:layout_height="36dp"
+            android:text="+"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:background="@drawable/widget_button_background"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_marginLeft="8dp"/>
+    </LinearLayout>
+</LinearLayout>
