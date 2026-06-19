@@ -6,6 +6,7 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -22,23 +23,8 @@ import DailyChallengeCard from '../components/DailyChallengeCard';
 import ReorderCountersModal from '../components/ReorderCountersModal';
 import { Counter } from '../types';
 import { loadOnboardingSeen } from '../utils/storage';
-
-const isExpoGo = Constants.appOwnership === 'expo';
-
-let BannerAd: any = null;
-let BannerAdSize: any = null;
-let TestIds: any = null;
-
-if (!isExpoGo) {
-  try {
-    const lib = require('react-native-google-mobile-ads');
-    BannerAd = lib.BannerAd;
-    BannerAdSize = lib.BannerAdSize;
-    TestIds = lib.TestIds;
-  } catch (error) {
-    console.warn('Google Mobile Ads could not be required in index.tsx:', error);
-  }
-}
+import AdBanner from '../components/AdBanner';
+import { CATEGORIES } from '../utils/constants';
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -50,17 +36,21 @@ export default function HomeScreen() {
   const [settingsVisible, setSettingsVisible] = React.useState(false);
   const [reorderVisible, setReorderVisible] = React.useState(false);
   const [checkingOnboarding, setCheckingOnboarding] = React.useState(true);
+  const [selectedFilterCategoryId, setSelectedFilterCategoryId] = React.useState('all');
+
+  const filteredCounters = React.useMemo(() => {
+    if (selectedFilterCategoryId === 'all') return counters;
+    return counters.filter(
+      (c) => c.categoryId === selectedFilterCategoryId || (!c.categoryId && selectedFilterCategoryId === 'uncategorized')
+    );
+  }, [counters, selectedFilterCategoryId]);
 
   React.useEffect(() => {
     if (!isLoading) {
-      console.log('HomeScreen checking onboarding...');
       loadOnboardingSeen().then((seen) => {
-        console.log('HomeScreen onboarding seen status:', seen);
         if (!seen) {
-          console.log('HomeScreen: Redirecting to onboarding screen');
           router.replace('/onboarding');
         } else {
-          console.log('HomeScreen: Onboarding already completed');
           setCheckingOnboarding(false);
         }
       });
@@ -80,28 +70,62 @@ export default function HomeScreen() {
   }
 
   const renderFooter = () => {
-    if (!isExpoGo && BannerAd && BannerAdSize && TestIds) {
-      return (
-        <View style={styles.adContainer}>
-          <BannerAd
-            unitId={__DEV__ ? TestIds.BANNER : 'ca-app-pub-3940256099942544/6300978111'}
-            size={BannerAdSize.BANNER}
-            requestOptions={{
-              requestNonPersonalizedAdsOnly: true,
-            }}
-            onAdFailedToLoad={(error: any) => {
-              console.warn('Banner Ad failed to load:', error);
-            }}
-          />
-        </View>
-      );
-    }
+    return <AdBanner />;
+  };
+
+  const renderEmptyCategoryState = () => (
+    <View style={styles.emptyCategoryContainer}>
+      <MaterialCommunityIcons name="tag-remove-outline" size={48} color={colors.subtext} style={{ opacity: 0.6 }} />
+      <Text style={[styles.emptyCategoryText, { color: colors.subtext }]}>
+        {t('noCountersInCategory')}
+      </Text>
+    </View>
+  );
+
+  const renderCategoryFilter = () => {
+    const allTab = { id: 'all', nameKey: 'categoryAll', icon: 'apps', color: '#4A90D9' };
+    const tabs = [allTab, ...CATEGORIES];
 
     return (
-      <View style={[styles.adPlaceholder, { backgroundColor: colors.border }]}>
-        <Text style={[styles.adPlaceholderText, { color: colors.subtext }]}>
-          {t('adPlaceholder')}
-        </Text>
+      <View style={styles.filterSection}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScroll}
+        >
+          {tabs.map((tab) => {
+            const isSelected = tab.id === selectedFilterCategoryId;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                style={[
+                  styles.filterTab,
+                  {
+                    backgroundColor: isSelected ? tab.color : colors.card,
+                    borderColor: isSelected ? tab.color : colors.border,
+                  },
+                ]}
+                onPress={() => setSelectedFilterCategoryId(tab.id)}
+                activeOpacity={0.8}
+              >
+                <MaterialCommunityIcons
+                  name={tab.icon as any}
+                  size={16}
+                  color={isSelected ? '#FFFFFF' : tab.color}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.filterTabText,
+                    { color: isSelected ? '#FFFFFF' : colors.text },
+                  ]}
+                >
+                  {t(tab.nameKey as any)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
     );
   };
@@ -154,10 +178,13 @@ export default function HomeScreen() {
 
       {/* İçerik */}
       {counters.length === 0 ? (
-        <EmptyState />
+        <View style={styles.emptyWrapper}>
+          <EmptyState />
+          {renderFooter()}
+        </View>
       ) : (
         <FlatList
-          data={counters}
+          data={filteredCounters}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
           numColumns={2}
@@ -168,8 +195,10 @@ export default function HomeScreen() {
             <>
               <StatsPanel />
               <DailyChallengeCard />
+              {renderCategoryFilter()}
             </>
           }
+          ListEmptyComponent={renderEmptyCategoryState}
           ListFooterComponent={renderFooter}
         />
       )}
@@ -274,5 +303,38 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 10,
     width: '100%',
+  },
+  emptyWrapper: {
+    flex: 1,
+  },
+  filterSection: {
+    marginBottom: 16,
+  },
+  filterScroll: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  filterTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  filterTabText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  emptyCategoryContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    gap: 12,
+  },
+  emptyCategoryText: {
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

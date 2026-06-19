@@ -41,19 +41,14 @@ export async function syncCountersFromWidget(
   currentCounters: Counter[],
   setCounters: (counters: Counter[]) => void
 ): Promise<boolean> {
-  console.log('syncCountersFromWidget starting...');
   if (Platform.OS !== 'android') {
-    console.log('syncCountersFromWidget: Platform is not android');
     return false;
   }
   if (!WidgetModule) {
-    console.log('syncCountersFromWidget: WidgetModule is not registered');
     return false;
   }
   try {
-    console.log('syncCountersFromWidget: calling WidgetModule.getCounters()');
     const jsonString = await WidgetModule.getCounters();
-    console.log('syncCountersFromWidget: WidgetModule.getCounters() returned:', jsonString);
     if (!jsonString) return false;
 
     const widgetCounters = JSON.parse(jsonString);

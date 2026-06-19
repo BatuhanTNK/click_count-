@@ -22,6 +22,11 @@ export interface Counter {
   lastCompletedAt?: number;
   reminderTime?: { hour: number; minute: number };
   reminderEnabled?: boolean;
+  categoryId?: string;
+  mode?: 'manual' | 'timer' | 'stopwatch';
+  timerDuration?: number;
+  backgroundType?: 'color' | 'gradient';
+  gradientColors?: string[];
 }
 
 // ─── Theme ──────────────────────────────────────────
@@ -32,3 +37,25 @@ export interface ThemeColors {
   subtext: string;
   border: string;
 }
+
+// ─── Category ───────────────────────────────────────
+export interface Category {
+  id: string;
+  nameKey: string;
+  icon: string;
+  color: string;
+}
+
+// ─── Counter Template ───────────────────────────────
+export interface CounterTemplate {
+  id: string;
+  nameKey: string;
+  icon: string;
+  color: string;
+  step: number;
+  targetGoal?: number;
+  categoryId: string;
+  mode: 'manual' | 'timer' | 'stopwatch';
+  timerDuration?: number;
+}
+

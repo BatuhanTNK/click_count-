@@ -12,6 +12,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -44,11 +45,82 @@ export default function CounterDetailScreen() {
   const soundEnabled = useCounterStore((s) => s.soundEnabled);
   const selectedSound = useCounterStore((s) => s.selectedSound);
 
-  const [hapticEnabled, setHapticEnabled] = useState(true);
+  const hapticEnabled = getIsEnabled();
   const [showConfetti, setShowConfetti] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
   const prevValueRef = React.useRef(counter ? counter.value : 0);
+
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [timerStartTime, setTimerStartTime] = useState<number | null>(null);
+  const [accumulatedTime, setAccumulatedTime] = useState(0);
+  const [tick, setTick] = useState(0);
+
+  const timerDuration = counter?.timerDuration || 1500;
+
+  // Reset timer on config/id change
+  useEffect(() => {
+    setIsTimerRunning(false);
+    setTimerStartTime(null);
+    setAccumulatedTime(0);
+  }, [id, counter?.mode, timerDuration]);
+
+  // Tick interval to trigger re-renders
+  useEffect(() => {
+    if (!isTimerRunning) return;
+    const interval = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isTimerRunning]);
+
+  const getActiveSeconds = useCallback(() => {
+    if (!counter) return 0;
+    if (counter.mode === 'timer') {
+      if (!isTimerRunning || !timerStartTime) {
+        return Math.max(0, timerDuration - accumulatedTime);
+      }
+      const delta = Math.floor((Date.now() - timerStartTime) / 1000);
+      return Math.max(0, timerDuration - accumulatedTime - delta);
+    } else if (counter.mode === 'stopwatch') {
+      if (!isTimerRunning || !timerStartTime) {
+        return accumulatedTime;
+      }
+      const delta = Math.floor((Date.now() - timerStartTime) / 1000);
+      return accumulatedTime + delta;
+    }
+    return 0;
+  }, [counter, isTimerRunning, timerStartTime, accumulatedTime, timerDuration]);
+
+  const activeSeconds = getActiveSeconds();
+
+  const handleTimerPress = useCallback(() => {
+    if (!isTimerRunning) {
+      setTimerStartTime(Date.now());
+      setIsTimerRunning(true);
+    } else {
+      if (timerStartTime) {
+        const delta = Math.floor((Date.now() - timerStartTime) / 1000);
+        setAccumulatedTime((prev) => prev + delta);
+      }
+      setTimerStartTime(null);
+      setIsTimerRunning(false);
+    }
+    if (hapticEnabled) triggerHaptic();
+  }, [isTimerRunning, timerStartTime, hapticEnabled, triggerHaptic]);
+
+  const formatTimerTime = useCallback((totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }, []);
+
+  const handleResetTimer = useCallback(() => {
+    setIsTimerRunning(false);
+    setTimerStartTime(null);
+    setAccumulatedTime(0);
+    if (hapticEnabled) triggerHaptic();
+  }, [hapticEnabled, triggerHaptic]);
 
   useEffect(() => {
     if (!counter) return;
@@ -83,6 +155,36 @@ export default function CounterDetailScreen() {
     );
   }, [id, incrementCounter, hapticEnabled, triggerHaptic, valueScale, soundEnabled, selectedSound]);
 
+  const handleCompleteStopwatch = useCallback(() => {
+    handleIncrement();
+    setIsTimerRunning(false);
+    setTimerStartTime(null);
+    setAccumulatedTime(0);
+  }, [handleIncrement]);
+
+  // Completion watcher for timer mode
+  useEffect(() => {
+    let confettiTimer: NodeJS.Timeout;
+    if (counter && counter.mode === 'timer' && isTimerRunning && activeSeconds <= 0) {
+      setIsTimerRunning(false);
+      setTimerStartTime(null);
+      setAccumulatedTime(0);
+
+      handleIncrement();
+      setShowConfetti(true);
+      confettiTimer = setTimeout(() => setShowConfetti(false), 5000);
+
+      Alert.alert(
+        t('timerFinishedTitle'),
+        t('timerFinishedMessage', { name: counter.name }),
+        [{ text: t('close') || 'OK' }]
+      );
+    }
+    return () => {
+      if (confettiTimer) clearTimeout(confettiTimer);
+    };
+  }, [activeSeconds, counter, isTimerRunning, handleIncrement, t]);
+
   const handleDecrement = useCallback(() => {
     if (!id) return;
     decrementCounter(id);
@@ -111,8 +213,7 @@ export default function CounterDetailScreen() {
   }, [id, counter, resetCounter, t]);
 
   const handleToggleHaptic = useCallback(() => {
-    const newState = toggleHaptic();
-    setHapticEnabled(newState);
+    toggleHaptic();
   }, [toggleHaptic]);
 
   const handleGoBack = useCallback(() => {
@@ -195,10 +296,21 @@ export default function CounterDetailScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: counter.color }]}>
-      {/* Gradient overlay */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: counter.color }]}>
-        <View style={styles.gradientOverlay} />
-      </View>
+      {/* Background fill (solid or gradient) */}
+      {counter.backgroundType === 'gradient' && counter.gradientColors ? (
+        <LinearGradient
+          colors={counter.gradientColors as [string, string]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        >
+          <View style={styles.gradientOverlay} />
+        </LinearGradient>
+      ) : (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: counter.color }]}>
+          <View style={styles.gradientOverlay} />
+        </View>
+      )}
 
       {/* Üst bar */}
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
@@ -232,12 +344,30 @@ export default function CounterDetailScreen() {
       >
         {/* Merkez: Sayı + Tıklama Alanı */}
         <View style={styles.centerArea}>
-          <Animated.Text style={[styles.bigValue, valueAnimatedStyle]}>
-            {counter.value}
-          </Animated.Text>
-          <Text style={styles.totalLabel}>{t('totalClicks')}</Text>
+          {counter.mode === 'manual' ? (
+            <>
+              <Animated.Text style={[styles.bigValue, valueAnimatedStyle]}>
+                {counter.value}
+              </Animated.Text>
+              <Text style={styles.totalLabel}>{t('totalClicks')}</Text>
+            </>
+          ) : (
+            <>
+              <Animated.Text style={[styles.bigValue, valueAnimatedStyle]}>
+                {formatTimerTime(activeSeconds)}
+              </Animated.Text>
+              <Text style={styles.totalLabel}>
+                {counter.mode === 'timer' ? t('modeTimer') : t('modeStopwatch')} • {counter.value} {t('clicks')}
+              </Text>
+            </>
+          )}
 
-          <BigClickArea color="#FFFFFF" onPress={handleIncrement} />
+          <BigClickArea
+            color="#FFFFFF"
+            onPress={counter.mode === 'manual' ? handleIncrement : handleTimerPress}
+            isRunning={isTimerRunning}
+            mode={counter.mode}
+          />
         </View>
 
         {/* 🎯 Günlük Hedef & Seri Kartı */}
@@ -337,13 +467,45 @@ export default function CounterDetailScreen() {
 
       {/* Alt Kontroller (Floating) */}
       <View style={[styles.bottomBar, { bottom: insets.bottom + 16 }]}>
-        {/* Azalt */}
-        <TouchableOpacity
-          style={styles.bottomButton}
-          onPress={handleDecrement}
-        >
-          <MaterialCommunityIcons name="minus" size={28} color="#FFFFFF" />
-        </TouchableOpacity>
+        {/* Sol Aksiyon Butonu */}
+        {counter.mode === 'manual' ? (
+          <TouchableOpacity
+            style={styles.bottomButton}
+            onPress={handleDecrement}
+          >
+            <MaterialCommunityIcons name="minus" size={28} color="#FFFFFF" />
+          </TouchableOpacity>
+        ) : counter.mode === 'timer' ? (
+          <TouchableOpacity
+            style={[
+              styles.bottomButton,
+              (!isTimerRunning && accumulatedTime === 0) && styles.disabledButton,
+            ]}
+            onPress={handleResetTimer}
+            disabled={!isTimerRunning && accumulatedTime === 0}
+          >
+            <MaterialCommunityIcons
+              name="timer-off"
+              size={26}
+              color={(!isTimerRunning && accumulatedTime === 0) ? 'rgba(255,255,255,0.4)' : '#FFFFFF'}
+            />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={[
+              styles.bottomButton,
+              (!isTimerRunning && accumulatedTime === 0) && styles.disabledButton,
+            ]}
+            onPress={handleCompleteStopwatch}
+            disabled={!isTimerRunning && accumulatedTime === 0}
+          >
+            <MaterialCommunityIcons
+              name="check-bold"
+              size={26}
+              color={(!isTimerRunning && accumulatedTime === 0) ? 'rgba(255,255,255,0.4)' : '#FFFFFF'}
+            />
+          </TouchableOpacity>
+        )}
 
         {/* Sıfırla */}
         <TouchableOpacity

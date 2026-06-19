@@ -1,0 +1,65 @@
+appId: com.maesto.clickandcount
+---
+- clearState
+- launchApp
+# Skip onboarding if visible
+- runFlow:
+    when:
+      visible: "Atla"
+    commands:
+      - tapOn: "Atla"
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+
+# Tap Add First Counter button
+- runFlow:
+    when:
+      visible: "İlk Sayacını Ekle"
+    commands:
+      - tapOn: "İlk Sayacını Ekle"
+- runFlow:
+    when:
+      visible: "Add First Counter"
+    commands:
+      - tapOn: "Add First Counter"
+
+# Type counter name
+- runFlow:
+    when:
+      visible: "Sayacınıza bir isim verin..."
+    commands:
+      - tapOn: "Sayacınıza bir isim verin..."
+      - inputText: "Su İçme"
+- runFlow:
+    when:
+      visible: "Give your counter a name..."
+    commands:
+      - tapOn: "Give your counter a name..."
+      - inputText: "Water Tracker"
+
+# Save counter
+- runFlow:
+    when:
+      visible: "Sayacı Kaydet"
+    commands:
+      - tapOn: "Sayacı Kaydet"
+- runFlow:
+    when:
+      visible: "Save Counter"
+    commands:
+      - tapOn: "Save Counter"
+
+# Verify that counter is created and visible
+- runFlow:
+    when:
+      visible: "Su İçme"
+    commands:
+      - assertVisible: "Su İçme"
+- runFlow:
+    when:
+      visible: "Water Tracker"
+    commands:
+      - assertVisible: "Water Tracker"

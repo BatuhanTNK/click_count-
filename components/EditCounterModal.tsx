@@ -10,6 +10,7 @@ import {
   Dimensions,
   ScrollView,
   Switch,
+  Alert,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Counter } from '../types';
@@ -18,8 +19,8 @@ import { useTheme } from '../hooks/useTheme';
 import { useTranslation } from '../hooks/useTranslation';
 import ColorPicker from './ColorPicker';
 import IconPicker from './IconPicker';
-import { STEP_OPTIONS } from '../utils/constants';
-import { scheduleDailyReminder, cancelReminder } from '../utils/notificationManager';
+import { STEP_OPTIONS, CATEGORIES } from '../utils/constants';
+import { requestNotificationPermissions } from '../utils/notificationManager';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -45,6 +46,12 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
   const [reminderEnabled, setReminderEnabled] = useState(counter.reminderEnabled || false);
   const [reminderHour, setReminderHour] = useState(counter.reminderTime?.hour ?? 20);
   const [reminderMinute, setReminderMinute] = useState(counter.reminderTime?.minute ?? 0);
+  const [selectedCategoryId, setSelectedCategoryId] = useState(counter.categoryId || 'uncategorized');
+  const [mode, setMode] = useState<'manual' | 'timer' | 'stopwatch'>(counter.mode || 'manual');
+  const [timerMinutes, setTimerMinutes] = useState(Math.floor((counter.timerDuration || 1500) / 60));
+  const [timerSeconds, setTimerSeconds] = useState((counter.timerDuration || 1500) % 60);
+  const [backgroundType, setBackgroundType] = useState<'color' | 'gradient'>(counter.backgroundType || 'color');
+  const [selectedGradientColors, setSelectedGradientColors] = useState<string[] | undefined>(counter.gradientColors);
 
   // Sync state when counter changes
   useEffect(() => {
@@ -57,7 +64,28 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
     setReminderEnabled(counter.reminderEnabled || false);
     setReminderHour(counter.reminderTime?.hour ?? 20);
     setReminderMinute(counter.reminderTime?.minute ?? 0);
+    setSelectedCategoryId(counter.categoryId || 'uncategorized');
+    setMode(counter.mode || 'manual');
+    setTimerMinutes(Math.floor((counter.timerDuration || 1500) / 60));
+    setTimerSeconds((counter.timerDuration || 1500) % 60);
+    setBackgroundType(counter.backgroundType || 'color');
+    setSelectedGradientColors(counter.gradientColors);
   }, [counter]);
+
+  const handleReminderToggle = async (value: boolean) => {
+    if (value) {
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        Alert.alert(
+          t('reminder') || 'Permission Denied',
+          t('adNotReadyDesc') || 'Notification permissions are required to enable reminders.'
+        );
+        setReminderEnabled(false);
+        return;
+      }
+    }
+    setReminderEnabled(value);
+  };
 
   const handleSave = () => {
     if (name.trim().length === 0) return;
@@ -71,15 +99,12 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
       targetGoal: goalEnabled ? parseInt(goalValue, 10) || 50 : undefined,
       reminderEnabled,
       reminderTime: reminderEnabled ? { hour: reminderHour, minute: reminderMinute } : undefined,
+      categoryId: selectedCategoryId,
+      mode,
+      timerDuration: mode === 'timer' ? timerMinutes * 60 + timerSeconds : undefined,
+      backgroundType,
+      gradientColors: backgroundType === 'gradient' ? selectedGradientColors : undefined,
     });
-
-    if (reminderEnabled) {
-      const title = t('reminder');
-      const body = t('reminderMessage', { name: trimmedName });
-      scheduleDailyReminder(counter.id, title, body, reminderHour, reminderMinute);
-    } else {
-      cancelReminder(counter.id);
-    }
 
     onClose();
   };
@@ -131,10 +156,67 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
               />
             </View>
 
+            {/* Kategori Seçici */}
+            <View style={styles.section}>
+              <Text style={[styles.label, { color: colors.subtext }]}>{t('categoryLabel')}</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryPickerList}
+              >
+                {CATEGORIES.map((cat) => {
+                  const isSelected = cat.id === selectedCategoryId;
+                  return (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[
+                        styles.categoryChip,
+                        {
+                          backgroundColor: isSelected ? cat.color : colors.card,
+                          borderColor: isSelected ? cat.color : colors.border,
+                        },
+                      ]}
+                      onPress={() => setSelectedCategoryId(cat.id)}
+                      activeOpacity={0.8}
+                    >
+                      <MaterialCommunityIcons
+                        name={cat.icon as any}
+                        size={16}
+                        color={isSelected ? '#FFFFFF' : cat.color}
+                        style={styles.categoryChipIcon}
+                      />
+                      <Text
+                        style={[
+                          styles.categoryChipText,
+                          { color: isSelected ? '#FFFFFF' : colors.text },
+                        ]}
+                      >
+                        {t(cat.nameKey as any)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
             {/* Renk Seçici */}
             <View style={styles.section}>
               <Text style={[styles.label, { color: colors.subtext }]}>{t('selectColor')}</Text>
-              <ColorPicker selectedColor={color} onSelectColor={setColor} />
+              <ColorPicker
+                backgroundType={backgroundType}
+                selectedColor={color}
+                selectedGradientColors={selectedGradientColors}
+                onSelectBackground={(type, val) => {
+                  setBackgroundType(type);
+                  if (type === 'color') {
+                    setColor(val as string);
+                    setSelectedGradientColors(undefined);
+                  } else {
+                    setSelectedGradientColors(val as string[]);
+                    setColor((val as string[])[0]); // fallback color is first color
+                  }
+                }}
+              />
             </View>
 
             {/* İkon Seçici */}
@@ -142,6 +224,130 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
               <Text style={[styles.label, { color: colors.subtext }]}>{t('selectIcon')}</Text>
               <IconPicker selectedIcon={icon} onSelectIcon={setIcon} selectedColor={color} />
             </View>
+
+            {/* Takip Modu Seçimi */}
+            <View style={styles.section}>
+              <Text style={[styles.label, { color: colors.subtext }]}>{t('modeLabel')}</Text>
+              <View style={styles.modeSelectorContainer}>
+                {(['manual', 'timer', 'stopwatch'] as const).map((m) => {
+                  const isSelected = mode === m;
+                  const modeIcon = m === 'manual' ? 'gesture-tap' : m === 'timer' ? 'clock-outline' : 'timer-outline';
+                  const modeLabel = m === 'manual' ? t('modeManual') : m === 'timer' ? t('modeTimer') : t('modeStopwatch');
+                  return (
+                    <TouchableOpacity
+                      key={m}
+                      style={[
+                        styles.modeOptionButton,
+                        {
+                          backgroundColor: isSelected ? color : colors.card,
+                          borderColor: isSelected ? color : colors.border,
+                        },
+                      ]}
+                      onPress={() => setMode(m)}
+                      activeOpacity={0.8}
+                    >
+                      <MaterialCommunityIcons
+                        name={modeIcon}
+                        size={18}
+                        color={isSelected ? '#FFFFFF' : colors.text}
+                      />
+                      <Text
+                        style={[
+                          styles.modeOptionText,
+                          { color: isSelected ? '#FFFFFF' : colors.text },
+                        ]}
+                      >
+                        {modeLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Geri Sayım Süresi Ayarı */}
+            {mode === 'timer' && (
+              <View style={styles.section}>
+                <Text style={[styles.label, { color: colors.subtext }]}>{t('timerDurationLabel')}</Text>
+                
+                {/* Süre Stepper'ları */}
+                <View style={styles.valueRow}>
+                  {/* Dakika */}
+                  <View style={styles.timeStepperGroup}>
+                    <TouchableOpacity
+                      style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setTimerMinutes(Math.max(0, timerMinutes - 1))}
+                    >
+                      <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                    </TouchableOpacity>
+                    <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                      <Text style={[styles.valueText, { color: colors.text }]}>{timerMinutes}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setTimerMinutes(timerMinutes + 1)}
+                    >
+                      <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                    </TouchableOpacity>
+                    <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>dk</Text>
+                  </View>
+
+                  <Text style={[styles.timeSeparator, { color: colors.text, marginHorizontal: 2 }]}>:</Text>
+
+                  {/* Saniye */}
+                  <View style={styles.timeStepperGroup}>
+                    <TouchableOpacity
+                      style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setTimerSeconds(Math.max(0, timerSeconds - 5))}
+                    >
+                      <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                    </TouchableOpacity>
+                    <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                      <Text style={[styles.valueText, { color: colors.text }]}>{String(timerSeconds).padStart(2, '0')}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setTimerSeconds((timerSeconds + 5) % 60)}
+                    >
+                      <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                    </TouchableOpacity>
+                    <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>sn</Text>
+                  </View>
+                </View>
+
+                {/* Süre Hazır Presetleri */}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.stepRow}>
+                  {[1, 5, 10, 15, 25, 30, 45, 60].map((mins) => {
+                    const isSelected = timerMinutes === mins && timerSeconds === 0;
+                    return (
+                      <TouchableOpacity
+                        key={mins}
+                        style={[
+                          styles.stepOption,
+                          {
+                            backgroundColor: isSelected ? color : colors.card,
+                            borderColor: isSelected ? color : colors.border,
+                          },
+                        ]}
+                        onPress={() => {
+                          setTimerMinutes(mins);
+                          setTimerSeconds(0);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.stepOptionText,
+                            { color: isSelected ? '#FFFFFF' : colors.text },
+                          ]}
+                        >
+                          {mins} dk
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
 
             {/* Step */}
             <View style={styles.section}>
@@ -213,7 +419,7 @@ export default function EditCounterModal({ visible, onClose, counter }: EditCoun
                 </Text>
                 <Switch
                   value={reminderEnabled}
-                  onValueChange={setReminderEnabled}
+                  onValueChange={handleReminderToggle}
                   trackColor={{ false: colors.border, true: 'rgba(74, 144, 217, 0.4)' }}
                   thumbColor={reminderEnabled ? accentColor : '#f4f3f4'}
                 />
@@ -419,5 +625,81 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     marginHorizontal: 4,
+  },
+  categoryPickerList: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 4,
+    marginBottom: 16,
+  },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  categoryChipIcon: {
+    marginRight: 6,
+  },
+  categoryChipText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modeSelectorContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  modeOptionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  modeOptionText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  valueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  valueButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+  },
+  valueDisplay: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+  },
+  valueText: {
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  timeStepperGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  timeUnitLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginLeft: 4,
   },
 });

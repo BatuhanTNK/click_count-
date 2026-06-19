@@ -74,6 +74,7 @@ export const ACHIEVEMENTS: Achievement[] = [
 interface AchievementStore {
   unlockedIds: string[];
   newlyUnlocked: Achievement | null;
+  unlockedQueue: Achievement[];
   isLoading: boolean;
   loadAchievements: () => Promise<void>;
   checkAchievements: (counters: Counter[]) => void;
@@ -84,6 +85,7 @@ interface AchievementStore {
 export const useAchievementStore = create<AchievementStore>((set, get) => ({
   unlockedIds: [],
   newlyUnlocked: null,
+  unlockedQueue: [],
   isLoading: true,
 
   loadAchievements: async () => {
@@ -103,14 +105,14 @@ export const useAchievementStore = create<AchievementStore>((set, get) => ({
   checkAchievements: (counters) => {
     const { unlockedIds } = get();
     const newUnlocked: string[] = [...unlockedIds];
-    let justUnlocked: Achievement | null = null;
+    const newAchievements: Achievement[] = [];
 
     const unlock = (id: string) => {
       if (!newUnlocked.includes(id)) {
         newUnlocked.push(id);
         const ach = ACHIEVEMENTS.find((a) => a.id === id);
         if (ach) {
-          justUnlocked = ach;
+          newAchievements.push(ach);
         }
       }
     };
@@ -150,7 +152,14 @@ export const useAchievementStore = create<AchievementStore>((set, get) => ({
     });
 
     if (newUnlocked.length !== unlockedIds.length) {
-      set({ unlockedIds: newUnlocked, newlyUnlocked: justUnlocked });
+      // Kuyruk sistemi: ilk başarımı hemen göster, gerisini kuyruğa al
+      const firstNew = newAchievements[0] || null;
+      const queueRest = newAchievements.slice(1);
+      set({
+        unlockedIds: newUnlocked,
+        newlyUnlocked: firstNew,
+        unlockedQueue: [...get().unlockedQueue, ...queueRest],
+      });
       AsyncStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify(newUnlocked)).catch((err) =>
         console.error('saveAchievements error:', err)
       );
@@ -158,7 +167,14 @@ export const useAchievementStore = create<AchievementStore>((set, get) => ({
   },
 
   clearNewlyUnlocked: () => {
-    set({ newlyUnlocked: null });
+    const { unlockedQueue } = get();
+    if (unlockedQueue.length > 0) {
+      // Kuyruktan sıradaki başarımı göster
+      const [next, ...rest] = unlockedQueue;
+      set({ newlyUnlocked: next, unlockedQueue: rest });
+    } else {
+      set({ newlyUnlocked: null });
+    }
   },
 
   unlockAchievement: (id: string) => {

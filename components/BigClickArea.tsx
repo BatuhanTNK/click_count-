@@ -11,6 +11,7 @@ import Animated, {
   Easing,
   runOnJS,
 } from 'react-native-reanimated';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const CLICK_AREA_HEIGHT = SCREEN_HEIGHT * 0.65;
@@ -24,6 +25,8 @@ interface RippleData {
 interface BigClickAreaProps {
   color: string;
   onPress: () => void;
+  isRunning?: boolean;
+  mode?: 'manual' | 'timer' | 'stopwatch';
 }
 
 // ─── Ripple Component ───────────────────────────────
@@ -64,7 +67,7 @@ function Ripple({ x, y, color, onDone }: {
 }
 
 // ─── BigClickArea Component ─────────────────────────
-export default function BigClickArea({ color, onPress }: BigClickAreaProps) {
+export default function BigClickArea({ color, onPress, isRunning, mode }: BigClickAreaProps) {
   const [ripples, setRipples] = useState<RippleData[]>([]);
   const rippleId = React.useRef(0);
 
@@ -121,6 +124,15 @@ export default function BigClickArea({ color, onPress }: BigClickAreaProps) {
             />
           ))}
         </View>
+        {(mode === 'timer' || mode === 'stopwatch') && (
+          <View style={styles.iconOverlay}>
+            <MaterialCommunityIcons
+              name={isRunning ? 'pause' : 'play'}
+              size={48}
+              color={color}
+            />
+          </View>
+        )}
       </Pressable>
     </Animated.View>
   );
@@ -148,5 +160,21 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
+  },
+  iconOverlay: {
+    position: 'absolute',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
   },
 });

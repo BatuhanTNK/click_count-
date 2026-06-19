@@ -7,14 +7,16 @@ let AdEventType: any = null;
 let TestIds: any = null;
 let interstitialInstance: any = null;
 
+// ⚠️ TODO: Production'a çıkmadan önce gerçek AdMob unit ID ile değiştirin!
+// Aşağıdaki her iki ID de Google test ID'sidir.
 const adUnitId = __DEV__
   ? 'ca-app-pub-3940256099942544/1033173712' // Google Standard Interstitial Test ID
-  : 'ca-app-pub-3940256099942544/1033173712'; // Canli reklam birimi buraya gelecek
+  : 'ca-app-pub-XXXXX/YYYYY'; // ← GERÇEK PRODUCTION ID BURAYA
 
 let lastShowTime = 0;
 const COOLDOWN_MS = 60000; // 1 dakika (60.000 ms) cooldown suresi
 
-if (!isExpoGo) {
+const loadInterstitial = () => {
   try {
     const lib = require('react-native-google-mobile-ads');
     InterstitialAd = lib.InterstitialAd;
@@ -46,7 +48,25 @@ if (!isExpoGo) {
   } catch (error) {
     console.warn('AdManager: Failed to initialize InterstitialAd:', error);
   }
-}
+};
+
+export const initializeAds = () => {
+  if (isExpoGo) return;
+  try {
+    const mobileAds = require('react-native-google-mobile-ads').default;
+    mobileAds()
+      .initialize()
+      .then((_adapterStatuses: any) => {
+        loadInterstitial();
+      })
+      .catch((err: any) => {
+        console.warn('AdMob initialization promise rejected:', err);
+      });
+  } catch (error) {
+    console.warn('Failed to require or initialize react-native-google-mobile-ads:', error);
+  }
+};
+
 
 /**
  * Zaman asimi kontrolu yaparak gecis reklamini gosterir.
@@ -54,12 +74,10 @@ if (!isExpoGo) {
  */
 export const showInterstitialAd = (force = false) => {
   if (isExpoGo) {
-    console.log('AdManager: [Expo Go Simulasyonu] Gecis Reklami Tetiklendi');
     return;
   }
 
   if (!interstitialInstance) {
-    console.log('AdManager: Reklam istemcisi baslatilamadi.');
     return;
   }
 
@@ -69,10 +87,10 @@ export const showInterstitialAd = (force = false) => {
       interstitialInstance.show();
       lastShowTime = now;
     } else {
-      console.log('AdManager: Reklam henuz hazir degil. Yuklenmeye calisiliyor...');
+
       interstitialInstance.load();
     }
   } else {
-    console.log('AdManager: Reklam bekleme suresinde (cooldown).');
+
   }
 };

@@ -1,0 +1,729 @@
+diff --git a/app/stats.tsx b/app/stats.tsx
+index e13a96e..95b7489 100644
+--- a/app/stats.tsx
++++ b/app/stats.tsx
+@@ -1,4 +1,4 @@
+-import React, { useMemo } from 'react';
++import React, { useMemo, useState, useEffect } from 'react';
+ import {
+   StyleSheet,
+   View,
+@@ -14,6 +14,7 @@ import { useCounterStore } from '../store/counterStore';
+ import { useTheme } from '../hooks/useTheme';
+ import { useTranslation } from '../hooks/useTranslation';
+ import HeatmapCalendar from '../components/HeatmapCalendar';
++import { CATEGORIES } from '../utils/constants';
+ 
+ const { width: SCREEN_WIDTH } = Dimensions.get('window');
+ 
+@@ -25,6 +26,31 @@ export default function StatsScreen() {
+ 
+   const counters = useCounterStore((s) => s.counters);
+ 
++  const [activeRange, setActiveRange] = useState<'week' | 'month' | 'year'>('week');
++  const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
++
++  // Compare Counter states
++  const sortedCounters = useMemo(() => {
++    const list = counters.map((c) => {
++      const clicks = c.history.filter((h) => h.action === 'increment').length;
++      return { id: c.id, clicks };
++    });
++    return list.sort((a, b) => b.clicks - a.clicks);
++  }, [counters]);
++
++  const [compareIdA, setCompareIdA] = useState<string | null>(null);
++  const [compareIdB, setCompareIdB] = useState<string | null>(null);
++
++  // Initialize comparison selections
++  useEffect(() => {
++    if (sortedCounters.length >= 2) {
++      if (!compareIdA) setCompareIdA(sortedCounters[0].id);
++      if (!compareIdB) setCompareIdB(sortedCounters[1].id);
++    }
++  }, [sortedCounters]);
++
++  const [selectedCompIndex, setSelectedCompIndex] = useState<number | null>(null);
++
+   const handleGoBack = () => {
+     if (router.canGoBack()) {
+       router.back();
+@@ -76,39 +102,70 @@ export default function StatsScreen() {
+     };
+   }, [counters, language]);
+ 
+-  // ─── Son 30 Günlük Trend Verileri ───────────────────────
+-  const monthlyTrend = useMemo(() => {
+-    const trend = [];
++  // ─── Trend Verileri Hesaplama (Haftalık / Aylık / Yıllık) ─
++  const trendData = useMemo(() => {
+     const now = new Date();
+     now.setHours(0, 0, 0, 0);
+ 
+     const dailyClickMap: Record<string, number> = {};
++    const monthlyClickMap: Record<string, number> = {}; // key: "YYYY-MM"
+ 
+     counters.forEach((c) => {
+       c.history.forEach((h) => {
+         if (h.action === 'increment') {
+           const d = new Date(h.timestamp);
+           d.setHours(0, 0, 0, 0);
+-          const key = d.toDateString();
+-          dailyClickMap[key] = (dailyClickMap[key] || 0) + 1;
++          
++          const dayKey = d.toDateString();
++          dailyClickMap[dayKey] = (dailyClickMap[dayKey] || 0) + 1;
++
++          const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
++          monthlyClickMap[monthKey] = (monthlyClickMap[monthKey] || 0) + 1;
+         }
+       });
+     });
+ 
+-    // Son 30 günü geriye doğru oluştur
+-    for (let i = 29; i >= 0; i--) {
+-      const d = new Date(now);
+-      d.setDate(now.getDate() - i);
+-      const key = d.toDateString();
+-      const clicks = dailyClickMap[key] || 0;
+-      trend.push({
+-        dayNum: d.getDate(),
+-        clicks,
+-      });
++    const data = [];
++    if (activeRange === 'week') {
++      // Last 7 days
++      for (let i = 6; i >= 0; i--) {
++        const d = new Date(now);
++        d.setDate(now.getDate() - i);
++        const key = d.toDateString();
++        const clicks = dailyClickMap[key] || 0;
++        data.push({
++          label: d.toLocaleDateString(language === 'tr' ? 'tr-TR' : 'en-US', { weekday: 'short' }),
++          clicks,
++        });
++      }
++    } else if (activeRange === 'month') {
++      // Last 30 days
++      for (let i = 29; i >= 0; i--) {
++        const d = new Date(now);
++        d.setDate(now.getDate() - i);
++        const key = d.toDateString();
++        const clicks = dailyClickMap[key] || 0;
++        data.push({
++          label: String(d.getDate()),
++          clicks,
++        });
++      }
++    } else {
++      // Last 12 months
++      for (let i = 11; i >= 0; i--) {
++        const d = new Date(now);
++        d.setMonth(now.getMonth() - i);
++        const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
++        const clicks = monthlyClickMap[monthKey] || 0;
++        data.push({
++          label: d.toLocaleDateString(language === 'tr' ? 'tr-TR' : 'en-US', { month: 'short' }),
++          clicks,
++        });
++      }
+     }
+ 
+-    return trend;
+-  }, [counters]);
++    return data;
++  }, [counters, activeRange, language]);
+ 
+   // ─── Sayaç Karşılaştırma Listesi ──────────────────────────
+   const counterComparison = useMemo(() => {
+@@ -127,8 +184,95 @@ export default function StatsScreen() {
+     return list.sort((a, b) => b.clicks - a.clicks);
+   }, [counters]);
+ 
++  // ─── Kategori Bazlı Dağılım Hesaplama ─────────────────────
++  const categoryStats = useMemo(() => {
++    const statsMap: Record<string, { clicks: number; countersCount: number }> = {};
++    
++    CATEGORIES.forEach((cat) => {
++      statsMap[cat.id] = { clicks: 0, countersCount: 0 };
++    });
++    statsMap['uncategorized'] = { clicks: 0, countersCount: 0 };
++
++    counters.forEach((c) => {
++      const catId = c.categoryId || 'uncategorized';
++      const clicks = c.history.filter((h) => h.action === 'increment').length;
++      
++      if (!statsMap[catId]) {
++        statsMap[catId] = { clicks: 0, countersCount: 0 };
++      }
++      
++      statsMap[catId].clicks += clicks;
++      statsMap[catId].countersCount += 1;
++    });
++
++    const list = CATEGORIES.map((cat) => {
++      const { clicks, countersCount } = statsMap[cat.id] || { clicks: 0, countersCount: 0 };
++      return {
++        ...cat,
++        clicks,
++        countersCount,
++      };
++    }).filter(item => item.countersCount > 0);
++
++    return list.sort((a, b) => b.clicks - a.clicks);
++  }, [counters]);
++
++  // ─── Sayaç Karşılaştırma Grafiği Verisi ─────────────────────
++  const comparisonData = useMemo(() => {
++    if (!compareIdA || !compareIdB) return [];
++
++    const counterA = counters.find((c) => c.id === compareIdA);
++    const counterB = counters.find((c) => c.id === compareIdB);
++
++    const mapA: Record<string, number> = {};
++    const mapB: Record<string, number> = {};
++
++    counterA?.history.forEach((h) => {
++      if (h.action === 'increment') {
++        const d = new Date(h.timestamp);
++        d.setHours(0, 0, 0, 0);
++        const key = d.toDateString();
++        mapA[key] = (mapA[key] || 0) + 1;
++      }
++    });
++
++    counterB?.history.forEach((h) => {
++      if (h.action === 'increment') {
++        const d = new Date(h.timestamp);
++        d.setHours(0, 0, 0, 0);
++        const key = d.toDateString();
++        mapB[key] = (mapB[key] || 0) + 1;
++      }
++    });
++
++    const trend = [];
++    const now = new Date();
++    now.setHours(0, 0, 0, 0);
++
++    for (let i = 6; i >= 0; i--) {
++      const d = new Date(now);
++      d.setDate(now.getDate() - i);
++      const key = d.toDateString();
++      trend.push({
++        dayLabel: d.toLocaleDateString(language === 'tr' ? 'tr-TR' : 'en-US', { weekday: 'short' }),
++        clicksA: mapA[key] || 0,
++        clicksB: mapB[key] || 0,
++      });
++    }
++
++    return trend;
++  }, [counters, compareIdA, compareIdB, language]);
++
+   const maxCounterClicks = Math.max(...counterComparison.map((c) => c.clicks), 1);
+-  const maxTrendClicks = Math.max(...monthlyTrend.map((d) => d.clicks), 1);
++  const maxTrendClicks = Math.max(...trendData.map((d) => d.clicks), 1);
++  const maxCompVal = useMemo(() => {
++    let maxVal = 1;
++    comparisonData.forEach((d) => {
++      if (d.clicksA > maxVal) maxVal = d.clicksA;
++      if (d.clicksB > maxVal) maxVal = d.clicksB;
++    });
++    return maxVal;
++  }, [comparisonData]);
+ 
+   return (
+     <View style={[styles.container, { backgroundColor: colors.background }]}>
+@@ -178,38 +322,135 @@ export default function StatsScreen() {
+         {/* 1. Aktivite Haritası */}
+         <HeatmapCalendar />
+ 
+-        {/* 2. Son 30 Günlük Trend Grafik */}
++        {/* 2. Aktivite Trendi (Trend Chart) */}
+         <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+-          <Text style={[styles.cardTitle, { color: colors.text }]}>
+-            {language === 'tr' ? 'Son 30 Gün Trendi' : 'Last 30 Days Trend'}
+-          </Text>
++          <View style={styles.chartHeaderRow}>
++            <Text style={[styles.cardTitle, { color: colors.text }]}>
++              {t('trendChartTitle')}
++            </Text>
++            {/* Range Selector */}
++            <View style={[styles.rangeSelectorContainer, { backgroundColor: colors.border }]}>
++              {(['week', 'month', 'year'] as const).map((r) => (
++                <TouchableOpacity
++                  key={r}
++                  style={[
++                    styles.rangeButton,
++                    activeRange === r && { backgroundColor: colors.card },
++                  ]}
++                  onPress={() => {
++                    setActiveRange(r);
++                    setSelectedBarIndex(null);
++                  }}
++                >
++                  <Text
++                    style={[
++                      styles.rangeButtonText,
++                      { color: activeRange === r ? colors.text : colors.subtext },
++                    ]}
++                  >
++                    {r === 'week' ? t('weekly') : r === 'month' ? t('monthly') : t('yearly')}
++                  </Text>
++                </TouchableOpacity>
++              ))}
++            </View>
++          </View>
++
+           <View style={styles.trendChartContainer}>
+-            {monthlyTrend.map((item, idx) => {
++            {trendData.map((item, idx) => {
+               const heightPercent = (item.clicks / maxTrendClicks) * 60; // max 60px height
++              const isSelected = selectedBarIndex === idx;
+               return (
+-                <View key={idx} style={styles.trendBarColumn}>
++                <TouchableOpacity
++                  key={idx}
++                  activeOpacity={0.8}
++                  style={styles.trendBarColumn}
++                  onPress={() => setSelectedBarIndex(isSelected ? null : idx)}
++                >
++                  {/* Tooltip */}
++                  {isSelected && (
++                    <View style={[styles.tooltipContainer, { backgroundColor: colors.text }]}>
++                      <Text style={[styles.tooltipText, { color: colors.background }]}>
++                        {item.clicks}
++                      </Text>
++                      <View style={[styles.tooltipArrow, { borderTopColor: colors.text }]} />
++                    </View>
++                  )}
++
+                   <View style={[styles.trendBarWrapper, { height: 60 }]}>
+                     <View
+                       style={[
+                         styles.trendBarFill,
+                         {
+-                          backgroundColor: item.clicks > 0 ? '#4A90D9' : 'rgba(0,0,0,0.04)',
++                          backgroundColor: item.clicks > 0 ? '#4A90D9' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)'),
+                           height: Math.max(2, heightPercent),
+                         },
++                        isSelected && { backgroundColor: '#FF9966' },
+                       ]}
+                     />
+                   </View>
+-                  {/* Etiketler (Her 5 günde bir göster) */}
+-                  <Text style={[styles.trendBarLabel, { color: colors.subtext }]}>
+-                    {idx % 5 === 0 ? item.dayNum : ''}
++                  {/* Label */}
++                  <Text style={[styles.trendBarLabel, { color: colors.subtext }]} numberOfLines={1}>
++                    {activeRange === 'month' ? (idx % 5 === 0 ? item.label : '') : item.label}
+                   </Text>
+-                </View>
++                </TouchableOpacity>
+               );
+             })}
+           </View>
+         </View>
+ 
+-        {/* 3. Sayaç Dağılım / Karşılaştırma */}
++        {/* 3. Sayaç Paylaşımı (Counter Share Segmented Bar) */}
++        <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
++          <Text style={[styles.cardTitle, { color: colors.text }]}>
++            {t('counterShare')}
++          </Text>
++          
++          {statsSummary.totalClicks === 0 ? (
++            <View style={[styles.segmentedBarEmpty, { backgroundColor: colors.border }]}>
++              <Text style={{ color: colors.subtext, fontSize: 12 }}>
++                {t('noStats')}
++              </Text>
++            </View>
++          ) : (
++            <View>
++              {/* Segmented Bar */}
++              <View style={[styles.segmentedBarContainer, { backgroundColor: colors.border }]}>
++                {counterComparison.map((item) => {
++                  if (item.clicks === 0) return null;
++                  const pct = (item.clicks / statsSummary.totalClicks) * 100;
++                  return (
++                    <View
++                      key={item.id}
++                      style={{
++                        width: `${pct}%`,
++                        height: '100%',
++                        backgroundColor: item.color,
++                      }}
++                    />
++                  );
++                })}
++              </View>
++
++              {/* Legend Grid */}
++              <View style={styles.legendGrid}>
++                {counterComparison.map((item) => {
++                  const pct = statsSummary.totalClicks > 0 
++                    ? ((item.clicks / statsSummary.totalClicks) * 100).toFixed(1) 
++                    : '0.0';
++                  return (
++                    <View key={item.id} style={styles.legendItem}>
++                      <View style={[styles.legendDot, { backgroundColor: item.color }]} />
++                      <Text style={[styles.legendText, { color: colors.text }]} numberOfLines={1}>
++                        {item.name} • <Text style={{ fontWeight: '700' }}>{item.clicks}</Text> ({pct}%)
++                      </Text>
++                    </View>
++                  );
++                })}
++              </View>
++            </View>
++          )}
++        </View>
++
++        {/* 4. Sayaç Karşılaştırma Listesi (Kıyaslama) */}
+         <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+           <Text style={[styles.cardTitle, { color: colors.text }]}>
+             {language === 'tr' ? 'Sayaç Kıyaslaması' : 'Counter Comparison'}
+@@ -252,6 +493,175 @@ export default function StatsScreen() {
+             </View>
+           )}
+         </View>
++
++        {/* 5. Kategori Dağılımı */}
++        {categoryStats.length > 0 && (
++          <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
++            <Text style={[styles.cardTitle, { color: colors.text }]}>
++              {language === 'tr' ? 'Kategori Dağılımı' : 'Category Distribution'}
++            </Text>
++            <View style={styles.compList}>
++              {categoryStats.map((item) => {
++                const maxCategoryClicks = Math.max(...categoryStats.map((c) => c.clicks), 1);
++                const widthPercent = (item.clicks / maxCategoryClicks) * 100;
++                return (
++                  <View key={item.id} style={styles.compItem}>
++                    <View style={styles.compHeader}>
++                      <View style={styles.compLabelGroup}>
++                        <View style={[styles.compDot, { backgroundColor: item.color }]}>
++                          <MaterialCommunityIcons name={item.icon as any} size={12} color="#FFFFFF" />
++                        </View>
++                        <Text style={[styles.compName, { color: colors.text }]} numberOfLines={1}>
++                          {t(item.nameKey as any)}
++                        </Text>
++                      </View>
++                      <Text style={[styles.compCount, { color: colors.text }]}>
++                        {item.clicks} {t('clicks')} ({item.countersCount} {language === 'tr' ? 'sayaç' : 'counters'})
++                      </Text>
++                    </View>
++                    <View style={[styles.compProgressBackground, { backgroundColor: colors.border }]}>
++                      <View
++                        style={[
++                          styles.compProgressFill,
++                          {
++                            backgroundColor: item.color,
++                            width: `${Math.max(4, widthPercent)}%`,
++                          },
++                        ]}
++                      />
++                    </View>
++                  </View>
++                );
++              })}
++            </View>
++          </View>
++        )}
++
++        {/* 6. Sayaç Karşılaştırma Grafiği (Side-by-side Dual Bar) */}
++        {counters.length >= 2 && compareIdA && compareIdB && (
++          <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
++            <Text style={[styles.cardTitle, { color: colors.text }]}>
++              {t('compareTitle')}
++            </Text>
++
++            {/* Select Counter A */}
++            <View style={styles.selectorContainer}>
++              <Text style={[styles.selectorLabel, { color: colors.subtext }]}>
++                {t('selectCounterA')}
++              </Text>
++              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.selectorScroll}>
++                {counters.map((c) => {
++                  const isSelected = compareIdA === c.id;
++                  const isDisabled = compareIdB === c.id;
++                  return (
++                    <TouchableOpacity
++                      key={c.id}
++                      disabled={isDisabled}
++                      style={[
++                        styles.selectorTag,
++                        { borderColor: c.color, backgroundColor: isSelected ? c.color : 'transparent' },
++                        isDisabled && { opacity: 0.3 }
++                      ]}
++                      onPress={() => setCompareIdA(c.id)}
++                    >
++                      <Text style={[styles.selectorTagText, { color: isSelected ? '#FFFFFF' : colors.text }]}>
++                        {c.name}
++                      </Text>
++                    </TouchableOpacity>
++                  );
++                })}
++              </ScrollView>
++            </View>
++
++            {/* Select Counter B */}
++            <View style={[styles.selectorContainer, { marginTop: 12 }]}>
++              <Text style={[styles.selectorLabel, { color: colors.subtext }]}>
++                {t('selectCounterB')}
++              </Text>
++              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.selectorScroll}>
++                {counters.map((c) => {
++                  const isSelected = compareIdB === c.id;
++                  const isDisabled = compareIdA === c.id;
++                  return (
++                    <TouchableOpacity
++                      key={c.id}
++                      disabled={isDisabled}
++                      style={[
++                        styles.selectorTag,
++                        { borderColor: c.color, backgroundColor: isSelected ? c.color : 'transparent' },
++                        isDisabled && { opacity: 0.3 }
++                      ]}
++                      onPress={() => setCompareIdB(c.id)}
++                    >
++                      <Text style={[styles.selectorTagText, { color: isSelected ? '#FFFFFF' : colors.text }]}>
++                        {c.name}
++                      </Text>
++                    </TouchableOpacity>
++                  );
++                })}
++              </ScrollView>
++            </View>
++
++            {/* Side-by-Side Dual Bar Chart */}
++            <View style={styles.compChartContainer}>
++              {comparisonData.map((item, idx) => {
++                const heightA = (item.clicksA / maxCompVal) * 80;
++                const heightB = (item.clicksB / maxCompVal) * 80;
++                const isSelected = selectedCompIndex === idx;
++                
++                const colorA = counters.find((c) => c.id === compareIdA)?.color || '#4A90D9';
++                const colorB = counters.find((c) => c.id === compareIdB)?.color || '#FF9966';
++
++                return (
++                  <TouchableOpacity
++                    key={idx}
++                    activeOpacity={0.8}
++                    style={styles.compBarColumnContainer}
++                    onPress={() => setSelectedCompIndex(isSelected ? null : idx)}
++                  >
++                    {/* Floating Tooltips */}
++                    {isSelected && (
++                      <View style={styles.dualTooltipContainer}>
++                        <View style={[styles.tooltipMini, { backgroundColor: colorA }]}>
++                          <Text style={styles.tooltipMiniText}>{item.clicksA}</Text>
++                        </View>
++                        <View style={[styles.tooltipMini, { backgroundColor: colorB }]}>
++                          <Text style={styles.tooltipMiniText}>{item.clicksB}</Text>
++                        </View>
++                      </View>
++                    )}
++
++                    <View style={styles.compBarWrapper}>
++                      {/* Bar A */}
++                      <View
++                        style={[
++                          styles.compBarFill,
++                          {
++                            backgroundColor: colorA,
++                            height: Math.max(2, heightA),
++                          },
++                        ]}
++                      />
++                      {/* Bar B */}
++                      <View
++                        style={[
++                          styles.compBarFill,
++                          {
++                            backgroundColor: colorB,
++                            height: Math.max(2, heightB),
++                          },
++                        ]}
++                      />
++                    </View>
++                    <Text style={[styles.trendBarLabel, { color: colors.subtext }]}>
++                      {item.dayLabel}
++                    </Text>
++                  </TouchableOpacity>
++                );
++              })}
++            </View>
++          </View>
++        )}
+       </ScrollView>
+     </View>
+   );
+@@ -329,6 +739,27 @@ const styles = StyleSheet.create({
+     letterSpacing: 1,
+     marginBottom: 16,
+   },
++  chartHeaderRow: {
++    flexDirection: 'row',
++    justifyContent: 'space-between',
++    alignItems: 'center',
++    marginBottom: 16,
++  },
++  rangeSelectorContainer: {
++    flexDirection: 'row',
++    borderRadius: 8,
++    padding: 2,
++  },
++  rangeButton: {
++    paddingHorizontal: 8,
++    paddingVertical: 4,
++    borderRadius: 6,
++  },
++  rangeButtonText: {
++    fontSize: 10,
++    fontWeight: '800',
++    textTransform: 'uppercase',
++  },
+   trendChartContainer: {
+     flexDirection: 'row',
+     justifyContent: 'space-between',
+@@ -339,6 +770,7 @@ const styles = StyleSheet.create({
+   trendBarColumn: {
+     flex: 1,
+     alignItems: 'center',
++    position: 'relative',
+   },
+   trendBarWrapper: {
+     width: '75%',
+@@ -353,6 +785,133 @@ const styles = StyleSheet.create({
+     fontWeight: '600',
+     marginTop: 6,
+   },
++  tooltipContainer: {
++    position: 'absolute',
++    bottom: 72,
++    paddingVertical: 4,
++    paddingHorizontal: 8,
++    borderRadius: 6,
++    alignItems: 'center',
++    justifyContent: 'center',
++    zIndex: 99,
++    minWidth: 28,
++  },
++  tooltipText: {
++    fontSize: 9,
++    fontWeight: '800',
++  },
++  tooltipArrow: {
++    position: 'absolute',
++    bottom: -4,
++    width: 0,
++    height: 0,
++    borderLeftWidth: 4,
++    borderLeftColor: 'transparent',
++    borderRightWidth: 4,
++    borderRightColor: 'transparent',
++    borderTopWidth: 4,
++  },
++  segmentedBarContainer: {
++    height: 16,
++    borderRadius: 8,
++    flexDirection: 'row',
++    overflow: 'hidden',
++    width: '100%',
++    marginBottom: 16,
++  },
++  segmentedBarEmpty: {
++    height: 32,
++    borderRadius: 8,
++    width: '100%',
++    marginBottom: 16,
++    alignItems: 'center',
++    justifyContent: 'center',
++  },
++  legendGrid: {
++    flexDirection: 'row',
++    flexWrap: 'wrap',
++    gap: 12,
++  },
++  legendItem: {
++    flexDirection: 'row',
++    alignItems: 'center',
++    gap: 6,
++    width: '47%',
++  },
++  legendDot: {
++    width: 10,
++    height: 10,
++    borderRadius: 5,
++  },
++  legendText: {
++    fontSize: 11,
++    fontWeight: '500',
++  },
++  selectorContainer: {
++    width: '100%',
++  },
++  selectorLabel: {
++    fontSize: 11,
++    fontWeight: '800',
++    textTransform: 'uppercase',
++    marginBottom: 6,
++    letterSpacing: 0.5,
++  },
++  selectorScroll: {
++    gap: 8,
++    paddingVertical: 2,
++  },
++  selectorTag: {
++    borderWidth: 1.5,
++    borderRadius: 12,
++    paddingHorizontal: 12,
++    paddingVertical: 6,
++  },
++  selectorTagText: {
++    fontSize: 12,
++    fontWeight: '700',
++  },
++  compChartContainer: {
++    flexDirection: 'row',
++    justifyContent: 'space-between',
++    alignItems: 'flex-end',
++    height: 110,
++    marginTop: 20,
++  },
++  compBarColumnContainer: {
++    flex: 1,
++    alignItems: 'center',
++    position: 'relative',
++  },
++  compBarWrapper: {
++    flexDirection: 'row',
++    alignItems: 'flex-end',
++    gap: 4,
++    height: 80,
++  },
++  compBarFill: {
++    width: 12,
++    borderRadius: 3,
++  },
++  dualTooltipContainer: {
++    position: 'absolute',
++    bottom: 96,
++    flexDirection: 'row',
++    gap: 4,
++    zIndex: 99,
++    alignItems: 'center',
++    justifyContent: 'center',
++  },
++  tooltipMini: {
++    paddingHorizontal: 5,
++    paddingVertical: 2,
++    borderRadius: 4,
++  },
++  tooltipMiniText: {
++    fontSize: 8,
++    fontWeight: '900',
++    color: '#FFFFFF',
++  },
+   compList: {
+     gap: 14,
+   },

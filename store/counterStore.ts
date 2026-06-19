@@ -22,6 +22,8 @@ import {
 import { MAX_HISTORY_LENGTH } from '../utils/constants';
 import { useAchievementStore } from './achievementStore';
 import { syncCountersToWidget, syncCountersFromWidget } from '../utils/widgetSync';
+import { scheduleDailyReminder, cancelReminder } from '../utils/notificationManager';
+import { translations } from '../utils/i18n';
 
 // ─── Store Interface ────────────────────────────────
 interface CounterStore {
@@ -44,6 +46,13 @@ interface CounterStore {
     color: string;
     icon: string;
     targetGoal?: number;
+    categoryId?: string;
+    mode?: 'manual' | 'timer' | 'stopwatch';
+    timerDuration?: number;
+    reminderEnabled?: boolean;
+    reminderTime?: { hour: number; minute: number };
+    backgroundType?: 'color' | 'gradient';
+    gradientColors?: string[];
   }) => void;
   removeCounter: (id: string) => void;
   incrementCounter: (id: string) => void;
@@ -51,7 +60,7 @@ interface CounterStore {
   resetCounter: (id: string) => void;
   updateCounter: (
     id: string,
-    data: Partial<Pick<Counter, 'name' | 'step' | 'color' | 'icon' | 'targetGoal' | 'reminderEnabled' | 'reminderTime'>>
+    data: Partial<Pick<Counter, 'name' | 'step' | 'color' | 'icon' | 'targetGoal' | 'reminderEnabled' | 'reminderTime' | 'categoryId' | 'mode' | 'timerDuration' | 'backgroundType' | 'gradientColors'>>
   ) => void;
   reorderCounters: (newCounters: Counter[]) => void;
   unlockSlot: () => void;
@@ -76,7 +85,6 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
   dailyChallengeCompletedDate: null,
 
   loadCounters: async () => {
-    console.log('counterStore.loadCounters starting...');
     set({ isLoading: true });
     const rawCounters = await loadCountersFromStorage();
     const unlockedSlots = await loadUnlockedSlots();
@@ -87,19 +95,25 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
     const hapticsEnabled = await loadHapticsEnabledFromStorage();
     const dailyChallengeCompletedDate = await loadDailyChallengeCompletedDateFromStorage();
 
-    console.log('counterStore.loadCounters storage loaded: rawCounters =', rawCounters.length, 'language =', language);
+
 
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const yesterdayStart = todayStart.getTime() - 24 * 60 * 60 * 1000;
 
-    // Günlük hedefe ulaşma serisini (streak) kontrol et ve eski serileri sıfırla
+    // Günlük hedefe ulaşma serisini (streak) kontrol et, eski serileri sıfırla ve kategori ataması yap
     const counters = rawCounters.map((c) => {
       const streak = c.streak || 0;
+      const categoryId = c.categoryId || 'uncategorized';
+      const mode = c.mode || 'manual';
+      const timerDuration = c.timerDuration || 1500;
+      const backgroundType = c.backgroundType || 'color';
+      const gradientColors = c.gradientColors;
+      const updatedItem = { ...c, streak, categoryId, mode, timerDuration, backgroundType, gradientColors };
       if (c.targetGoal && streak > 0 && c.lastCompletedAt && c.lastCompletedAt < yesterdayStart) {
-        return { ...c, streak: 0 };
+        updatedItem.streak = 0;
       }
-      return { ...c, streak };
+      return updatedItem;
     });
 
     set({
@@ -114,12 +128,12 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
       isLoading: false,
     });
 
-    console.log('counterStore.loadCounters store state updated. Syncing counters from widget...');
+
     // Bi-directional sync with Android AppWidget on load
     await syncCountersFromWidget(counters, (updated) => set({ counters: updated }));
-    console.log('counterStore.loadCounters sync from widget completed. Syncing counters to widget...');
+
     await syncCountersToWidget(get().counters);
-    console.log('counterStore.loadCounters fully completed!');
+
   },
 
   // ── Yeni Sayaç Ekle ──────────────────────────────
@@ -138,7 +152,28 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
       history: [],
       targetGoal: data.targetGoal,
       streak: 0,
+      categoryId: data.categoryId || 'uncategorized',
+      mode: data.mode || 'manual',
+      timerDuration: data.timerDuration || 1500,
+      reminderEnabled: data.reminderEnabled || false,
+      reminderTime: data.reminderTime || { hour: 20, minute: 0 },
+      backgroundType: data.backgroundType || 'color',
+      gradientColors: data.gradientColors,
     };
+
+    if (data.reminderEnabled && data.reminderTime) {
+      const lang = get().language;
+      const title = translations[lang]?.reminder || 'Reminder';
+      const body = (translations[lang]?.reminderMessage || 'Don\'t forget to track your "{name}" counter today!')
+        .replace('{name}', data.name);
+      scheduleDailyReminder(
+        newCounter.id,
+        title,
+        body,
+        data.reminderTime.hour,
+        data.reminderTime.minute
+      );
+    }
 
     const updated = [...get().counters, newCounter];
     set({ counters: updated });
@@ -149,6 +184,7 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
 
   // ── Sayaç Sil ─────────────────────────────────────
   removeCounter: (id) => {
+    cancelReminder(id);
     const updated = get().counters.filter((c) => c.id !== id);
     set({ counters: updated });
     saveCountersToStorage(updated);
@@ -249,7 +285,38 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
   updateCounter: (id, data) => {
     const updated = get().counters.map((c) => {
       if (c.id !== id) return c;
-      return { ...c, ...data, updatedAt: Date.now() };
+      const updatedCounter = { ...c, ...data, updatedAt: Date.now() };
+
+      const reminderEnabledChanged = data.reminderEnabled !== undefined && data.reminderEnabled !== c.reminderEnabled;
+      const reminderTimeChanged = data.reminderTime !== undefined && (
+        data.reminderTime.hour !== c.reminderTime?.hour || 
+        data.reminderTime.minute !== c.reminderTime?.minute
+      );
+      const nameChanged = data.name !== undefined && data.name !== c.name;
+
+      if (reminderEnabledChanged || reminderTimeChanged || nameChanged) {
+        const isEnabled = data.reminderEnabled !== undefined ? data.reminderEnabled : c.reminderEnabled;
+        const time = data.reminderTime !== undefined ? data.reminderTime : c.reminderTime;
+        
+        if (isEnabled && time) {
+          const lang = get().language;
+          const title = translations[lang]?.reminder || 'Reminder';
+          const body = (translations[lang]?.reminderMessage || 'Don\'t forget to track your "{name}" counter today!')
+            .replace('{name}', updatedCounter.name);
+          
+          scheduleDailyReminder(
+            id,
+            title,
+            body,
+            time.hour,
+            time.minute
+          );
+        } else {
+          cancelReminder(id);
+        }
+      }
+
+      return updatedCounter;
     });
 
     set({ counters: updated });
@@ -274,6 +341,23 @@ export const useCounterStore = create<CounterStore>((set, get) => ({
   setLanguage: (lang) => {
     set({ language: lang });
     saveLanguageToStorage(lang);
+
+    // Reschedule active notifications in the new language
+    get().counters.forEach((c) => {
+      if (c.reminderEnabled && c.reminderTime) {
+        const title = translations[lang]?.reminder || 'Reminder';
+        const body = (translations[lang]?.reminderMessage || 'Don\'t forget to track your "{name}" counter today!')
+          .replace('{name}', c.name);
+        
+        scheduleDailyReminder(
+          c.id,
+          title,
+          body,
+          c.reminderTime.hour,
+          c.reminderTime.minute
+        );
+      }
+    });
   },
 
   // ── Ses Açık/Kapalı Tercihini Değiştir ──────────────

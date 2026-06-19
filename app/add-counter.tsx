@@ -19,41 +19,20 @@ import Constants from 'expo-constants';
 import { useCounterStore } from '../store/counterStore';
 import { useTheme } from '../hooks/useTheme';
 import { useTranslation } from '../hooks/useTranslation';
+import { LinearGradient } from 'expo-linear-gradient';
 import ColorPicker from '../components/ColorPicker';
 import IconPicker from '../components/IconPicker';
-import { COUNTER_COLORS, COUNTER_ICONS, STEP_OPTIONS } from '../utils/constants';
+import { COUNTER_COLORS, COUNTER_ICONS, STEP_OPTIONS, CATEGORIES, TEMPLATES } from '../utils/constants';
+import { CounterTemplate } from '../types';
+import { requestNotificationPermissions } from '../utils/notificationManager';
 import { showInterstitialAd } from '../utils/adManager';
-
-const isExpoGo = Constants.appOwnership === 'expo';
-
-let RewardedAd: any = null;
-let RewardedAdEventType: any = null;
-let AdEventType: any = null;
-let TestIds: any = null;
-let rewardedAdInstance: any = null;
-
-if (!isExpoGo) {
-  try {
-    const lib = require('react-native-google-mobile-ads');
-    RewardedAd = lib.RewardedAd;
-    RewardedAdEventType = lib.RewardedAdEventType;
-    AdEventType = lib.AdEventType;
-    TestIds = lib.TestIds;
-
-    const adUnitId = __DEV__ ? TestIds.REWARDED : 'ca-app-pub-3940256099942544/5224354917';
-    rewardedAdInstance = RewardedAd.createForAdRequest(adUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-    });
-  } catch (error) {
-    console.warn('Google Mobile Ads could not be required in add-counter.tsx:', error);
-  }
-}
+import { useRewardedAd } from '../hooks/useRewardedAd';
 
 export default function AddCounterScreen() {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const addCounter = useCounterStore((s) => s.addCounter);
   const counters = useCounterStore((s) => s.counters);
   const unlockedSlots = useCounterStore((s) => s.unlockedSlots);
@@ -65,60 +44,93 @@ export default function AddCounterScreen() {
   const [selectedColor, setSelectedColor] = useState(COUNTER_COLORS[0]);
   const [selectedIcon, setSelectedIcon] = useState(COUNTER_ICONS[0]);
   const [showSlotModal, setShowSlotModal] = useState(false);
-  const [isUnlocking, setIsUnlocking] = useState(false);
-  const [adLoaded, setAdLoaded] = useState(false);
   const [hasGoal, setHasGoal] = useState(false);
   const [targetGoal, setTargetGoal] = useState(10);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('uncategorized');
+  const [mode, setMode] = useState<'manual' | 'timer' | 'stopwatch'>('manual');
+  const [timerMinutes, setTimerMinutes] = useState(25);
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderHour, setReminderHour] = useState(20);
+  const [reminderMinute, setReminderMinute] = useState(0);
+  const [backgroundType, setBackgroundType] = useState<'color' | 'gradient'>('color');
+  const [selectedGradientColors, setSelectedGradientColors] = useState<string[] | undefined>(undefined);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [pendingSave, setPendingSave] = useState(false);
 
-  // Reklam Olay Dinleyicileri
+  const handleSelectTemplate = useCallback((template: CounterTemplate) => {
+    setSelectedTemplateId(template.id);
+    setName(t(template.nameKey as any));
+    setSelectedColor(template.color);
+    setSelectedIcon(template.icon);
+    setStep(template.step);
+    setSelectedCategoryId(template.categoryId);
+    setMode(template.mode);
+    setBackgroundType('color');
+    setSelectedGradientColors(undefined);
+    
+    if (template.targetGoal !== undefined) {
+      setHasGoal(true);
+      setTargetGoal(template.targetGoal);
+    } else {
+      setHasGoal(false);
+    }
+
+    if (template.mode === 'timer' && template.timerDuration !== undefined) {
+      setTimerMinutes(Math.floor(template.timerDuration / 60));
+      setTimerSeconds(template.timerDuration % 60);
+    }
+  }, [t]);
+
+  const { adLoaded, isUnlocking, showAd } = useRewardedAd(() => {
+    unlockSlot();
+    setShowSlotModal(false);
+    setPendingSave(true);
+  });
+
+  // Slot açıldıktan sonra sayacı otomatik kaydet
   useEffect(() => {
-    if (isExpoGo || !rewardedAdInstance) return;
-
-    const unsubscribeLoaded = rewardedAdInstance.addAdEventListener(
-      RewardedAdEventType.LOADED,
-      () => {
-        setAdLoaded(true);
+    if (pendingSave && name.trim()) {
+      setPendingSave(false);
+      addCounter({
+        name: name.trim(),
+        initialValue,
+        step,
+        color: selectedColor,
+        icon: selectedIcon,
+        targetGoal: hasGoal ? targetGoal : undefined,
+        categoryId: selectedCategoryId,
+        mode,
+        timerDuration: mode === 'timer' ? timerMinutes * 60 + timerSeconds : undefined,
+        reminderEnabled,
+        reminderTime: reminderEnabled ? { hour: reminderHour, minute: reminderMinute } : undefined,
+        backgroundType,
+        gradientColors: backgroundType === 'gradient' ? selectedGradientColors : undefined,
+      });
+      showInterstitialAd();
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/');
       }
-    );
+    }
+  }, [pendingSave, name, initialValue, step, selectedColor, selectedIcon, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors, addCounter, router]);
 
-    const unsubscribeFailed = rewardedAdInstance.addAdEventListener(
-      AdEventType.ERROR,
-      (error: any) => {
-        console.warn('Rewarded Ad failed to load:', error);
-        setAdLoaded(false);
+  const handleReminderToggle = useCallback(async () => {
+    if (!reminderEnabled) {
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        Alert.alert(
+          language === 'tr' ? 'Bildirim İzni Gerekli' : 'Notification Permission Required',
+          language === 'tr' 
+            ? 'Hatırlatıcı kurabilmek için bildirim izinlerini etkinleştirmeniz gerekir.' 
+            : 'You must enable notification permissions to set reminders.'
+        );
+        return;
       }
-    );
-
-    const unsubscribeEarned = rewardedAdInstance.addAdEventListener(
-      RewardedAdEventType.EARNED_REWARD,
-      (reward: any) => {
-        console.log('User earned reward:', reward);
-        unlockSlot();
-        setShowSlotModal(false);
-        Alert.alert('Success! 🎉', t('successUnlock'));
-      }
-    );
-
-    const unsubscribeClosed = rewardedAdInstance.addAdEventListener(
-      AdEventType.CLOSED,
-      () => {
-        setAdLoaded(false);
-        setIsUnlocking(false);
-        // Bir sonraki gösterim için reklamı tekrar yükle
-        rewardedAdInstance.load();
-      }
-    );
-
-    // Reklamı yükle
-    rewardedAdInstance.load();
-
-    return () => {
-      unsubscribeLoaded();
-      unsubscribeFailed();
-      unsubscribeEarned();
-      unsubscribeClosed();
-    };
-  }, [unlockSlot, t]);
+    }
+    setReminderEnabled(!reminderEnabled);
+  }, [reminderEnabled, language]);
 
   const handleSave = useCallback(() => {
     if (!name.trim()) {
@@ -139,6 +151,13 @@ export default function AddCounterScreen() {
       color: selectedColor,
       icon: selectedIcon,
       targetGoal: hasGoal ? targetGoal : undefined,
+      categoryId: selectedCategoryId,
+      mode,
+      timerDuration: mode === 'timer' ? timerMinutes * 60 + timerSeconds : undefined,
+      reminderEnabled,
+      reminderTime: reminderEnabled ? { hour: reminderHour, minute: reminderMinute } : undefined,
+      backgroundType,
+      gradientColors: backgroundType === 'gradient' ? selectedGradientColors : undefined,
     });
 
     // Geçiş reklamını tetikle (cooldown limitli)
@@ -149,44 +168,11 @@ export default function AddCounterScreen() {
     } else {
       router.replace('/');
     }
-  }, [name, initialValue, step, selectedColor, selectedIcon, counters.length, unlockedSlots, addCounter, router, t, hasGoal, targetGoal]);
+  }, [name, initialValue, step, selectedColor, selectedIcon, counters.length, unlockedSlots, addCounter, router, t, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors]);
 
   const handleWatchAd = useCallback(() => {
-    console.log('REWARDED_AD_TRIGGER: slot_unlock');
-
-    if (isExpoGo) {
-      setIsUnlocking(true);
-      // Simülasyon: 2 saniye sonra unlock
-      setTimeout(() => {
-        unlockSlot();
-        setIsUnlocking(false);
-        setShowSlotModal(false);
-        Alert.alert('Success! 🎉', t('successUnlockSim'));
-      }, 2000);
-      return;
-    }
-
-    if (adLoaded && rewardedAdInstance) {
-      setIsUnlocking(true);
-      rewardedAdInstance.show();
-    } else {
-      Alert.alert(
-        t('adNotReady'),
-        t('adNotReadyDesc'),
-        [
-          { text: 'OK' },
-          {
-            text: t('reload'),
-            onPress: () => {
-              if (rewardedAdInstance) {
-                rewardedAdInstance.load();
-              }
-            },
-          },
-        ]
-      );
-    }
-  }, [adLoaded, unlockSlot, t]);
+    showAd();
+  }, [showAd]);
 
   return (
     <KeyboardAvoidingView
@@ -211,22 +197,101 @@ export default function AddCounterScreen() {
           <View style={styles.headerSpacer} />
         </View>
 
-        {/* Önizleme */}
-        <View style={[styles.preview, { backgroundColor: selectedColor + '15' }]}>
-          <View style={[styles.previewIconCircle, { backgroundColor: selectedColor + '25' }]}>
-            <MaterialCommunityIcons
-              name={selectedIcon as keyof typeof MaterialCommunityIcons.glyphMap}
-              size={40}
-              color={selectedColor}
-            />
-          </View>
-          <Text style={[styles.previewName, { color: colors.text }]}>
-            {name || t('newCounter')}
-          </Text>
-          <Text style={[styles.previewValue, { color: selectedColor }]}>
-            {initialValue}
-          </Text>
+        {/* Hızlı Şablonlar */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('templatesTitle')}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.templatesContainer}
+          >
+            {TEMPLATES.map((tmpl) => {
+              const isSelected = tmpl.id === selectedTemplateId;
+              return (
+                <TouchableOpacity
+                  key={tmpl.id}
+                  style={[
+                    styles.templateCard,
+                    {
+                      backgroundColor: isSelected ? tmpl.color : colors.card,
+                      borderColor: isSelected ? tmpl.color : colors.border,
+                    },
+                  ]}
+                  onPress={() => handleSelectTemplate(tmpl)}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.templateIconCircle,
+                      {
+                        backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.25)' : tmpl.color + '15',
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={tmpl.icon as any}
+                      size={20}
+                      color={isSelected ? '#FFFFFF' : tmpl.color}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.templateText,
+                      { color: isSelected ? '#FFFFFF' : colors.text },
+                    ]}
+                  >
+                    {t(tmpl.nameKey as any)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
+
+        {/* Önizleme */}
+        {backgroundType === 'gradient' && selectedGradientColors ? (
+          <LinearGradient
+            colors={selectedGradientColors.map((c) => c + '15') as [string, string]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.preview}
+          >
+            <LinearGradient
+              colors={selectedGradientColors.map((c) => c + '25') as [string, string]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.previewIconCircle}
+            >
+              <MaterialCommunityIcons
+                name={selectedIcon as keyof typeof MaterialCommunityIcons.glyphMap}
+                size={40}
+                color={selectedGradientColors[0]}
+              />
+            </LinearGradient>
+            <Text style={[styles.previewName, { color: colors.text }]}>
+              {name || t('newCounter')}
+            </Text>
+            <Text style={[styles.previewValue, { color: selectedGradientColors[0] }]}>
+              {initialValue}
+            </Text>
+          </LinearGradient>
+        ) : (
+          <View style={[styles.preview, { backgroundColor: selectedColor + '15' }]}>
+            <View style={[styles.previewIconCircle, { backgroundColor: selectedColor + '25' }]}>
+              <MaterialCommunityIcons
+                name={selectedIcon as keyof typeof MaterialCommunityIcons.glyphMap}
+                size={40}
+                color={selectedColor}
+              />
+            </View>
+            <Text style={[styles.previewName, { color: colors.text }]}>
+              {name || t('newCounter')}
+            </Text>
+            <Text style={[styles.previewValue, { color: selectedColor }]}>
+              {initialValue}
+            </Text>
+          </View>
+        )}
 
         {/* İsim Input */}
         <View style={styles.section}>
@@ -306,6 +371,189 @@ export default function AddCounterScreen() {
           )}
         </View>
 
+        {/* Günlük Hatırlatıcı */}
+        <View style={styles.section}>
+          <View style={styles.goalHeaderRow}>
+            <Text style={[styles.sectionLabel, { color: colors.subtext, marginBottom: 0 }]}>{t('reminderEnabled')}</Text>
+            <TouchableOpacity
+              style={[styles.switchContainer, { backgroundColor: reminderEnabled ? selectedColor : colors.border }]}
+              onPress={handleReminderToggle}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.switchKnob, { transform: [{ translateX: reminderEnabled ? 18 : 2 }] }, { backgroundColor: '#FFFFFF' }]} />
+            </TouchableOpacity>
+          </View>
+          {reminderEnabled && (
+            <View style={[styles.valueRow, { marginTop: 10 }]}>
+              {/* Saat */}
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setReminderHour((prev) => (prev - 1 + 24) % 24)}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{String(reminderHour).padStart(2, '0')}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setReminderHour((prev) => (prev + 1) % 24)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>{language === 'tr' ? 'sa' : 'hr'}</Text>
+              </View>
+
+              <Text style={[styles.timeSeparator, { color: colors.text, marginHorizontal: 2 }]}>:</Text>
+
+              {/* Dakika */}
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setReminderMinute((prev) => (prev - 5 + 60) % 60)}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{String(reminderMinute).padStart(2, '0')}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setReminderMinute((prev) => (prev + 5) % 60)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>{language === 'tr' ? 'dk' : 'min'}</Text>
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Takip Modu Seçimi */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('modeLabel')}</Text>
+          <View style={styles.modeSelectorContainer}>
+            {(['manual', 'timer', 'stopwatch'] as const).map((m) => {
+              const isSelected = mode === m;
+              const modeIcon = m === 'manual' ? 'gesture-tap' : m === 'timer' ? 'clock-outline' : 'timer-outline';
+              const modeLabel = m === 'manual' ? t('modeManual') : m === 'timer' ? t('modeTimer') : t('modeStopwatch');
+              return (
+                <TouchableOpacity
+                  key={m}
+                  style={[
+                    styles.modeOptionButton,
+                    {
+                      backgroundColor: isSelected ? selectedColor : colors.card,
+                      borderColor: isSelected ? selectedColor : colors.border,
+                    },
+                  ]}
+                  onPress={() => setMode(m)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialCommunityIcons
+                    name={modeIcon}
+                    size={18}
+                    color={isSelected ? '#FFFFFF' : colors.text}
+                  />
+                  <Text
+                    style={[
+                      styles.modeOptionText,
+                      { color: isSelected ? '#FFFFFF' : colors.text },
+                    ]}
+                  >
+                    {modeLabel}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Geri Sayım Süresi Ayarı */}
+        {mode === 'timer' && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('timerDurationLabel')}</Text>
+            
+            {/* Süre Stepper'ları */}
+            <View style={styles.valueRow}>
+              {/* Dakika */}
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setTimerMinutes(Math.max(0, timerMinutes - 1))}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{timerMinutes}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setTimerMinutes(timerMinutes + 1)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>dk</Text>
+              </View>
+
+              <Text style={[styles.timeSeparator, { color: colors.text, marginHorizontal: 2 }]}>:</Text>
+
+              {/* Saniye */}
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setTimerSeconds(Math.max(0, timerSeconds - 5))}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{String(timerSeconds).padStart(2, '0')}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setTimerSeconds((timerSeconds + 5) % 60)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>sn</Text>
+              </View>
+            </View>
+
+            {/* Süre Hazır Presetleri */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.stepContainer}>
+              {[1, 5, 10, 15, 25, 30, 45, 60].map((mins) => {
+                const isSelected = timerMinutes === mins && timerSeconds === 0;
+                return (
+                  <TouchableOpacity
+                    key={mins}
+                    style={[
+                      styles.stepChip,
+                      {
+                        backgroundColor: isSelected ? selectedColor : colors.card,
+                        borderColor: isSelected ? selectedColor : colors.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setTimerMinutes(mins);
+                      setTimerSeconds(0);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.stepChipText,
+                        { color: isSelected ? '#FFFFFF' : colors.text },
+                      ]}
+                    >
+                      {mins} dk
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Step Seçimi */}
         <View style={styles.section}>
           <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('stepAmount')}</Text>
@@ -342,11 +590,65 @@ export default function AddCounterScreen() {
           </ScrollView>
         </View>
 
+        {/* Kategori Seçici */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('categoryLabel')}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryPickerList}
+          >
+            {CATEGORIES.map((cat) => {
+              const isSelected = cat.id === selectedCategoryId;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[
+                    styles.categoryChip,
+                    {
+                      backgroundColor: isSelected ? cat.color : colors.card,
+                      borderColor: isSelected ? cat.color : colors.border,
+                    },
+                  ]}
+                  onPress={() => setSelectedCategoryId(cat.id)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialCommunityIcons
+                    name={cat.icon as any}
+                    size={16}
+                    color={isSelected ? '#FFFFFF' : cat.color}
+                    style={styles.categoryChipIcon}
+                  />
+                  <Text
+                    style={[
+                      styles.categoryChipText,
+                      { color: isSelected ? '#FFFFFF' : colors.text },
+                    ]}
+                  >
+                    {t(cat.nameKey as any)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
         {/* Renk Seçici */}
         <View style={styles.section}>
           <ColorPicker
+            backgroundType={backgroundType}
             selectedColor={selectedColor}
-            onSelectColor={setSelectedColor}
+            selectedGradientColors={selectedGradientColors}
+            onSelectBackground={(type, val) => {
+              setBackgroundType(type);
+              if (type === 'color') {
+                setSelectedColor(val as string);
+                setSelectedGradientColors(undefined);
+              } else {
+                setSelectedGradientColors(val as string[]);
+                setSelectedColor((val as string[])[0]); // fallback color is first color
+              }
+            }}
           />
         </View>
 
@@ -354,16 +656,19 @@ export default function AddCounterScreen() {
         <View style={styles.section}>
           <IconPicker
             selectedIcon={selectedIcon}
-            selectedColor={selectedColor}
+            selectedColor={backgroundType === 'gradient' && selectedGradientColors ? selectedGradientColors[0] : selectedColor}
             onSelectIcon={setSelectedIcon}
           />
         </View>
 
         {/* Kaydet Butonu */}
         <TouchableOpacity
-          style={[styles.saveButton, { backgroundColor: selectedColor }]}
+          style={[
+            styles.saveButton,
+            { backgroundColor: backgroundType === 'gradient' && selectedGradientColors ? selectedGradientColors[0] : selectedColor }
+          ]}
           onPress={handleSave}
-          activeOpacity={0.85}
+          activeOpacity={0.855}
         >
           <MaterialCommunityIcons name="check" size={22} color="#FFFFFF" />
           <Text style={styles.saveButtonText}>{t('saveCounter')}</Text>
@@ -440,8 +745,8 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -639,5 +944,88 @@ const styles = StyleSheet.create({
   modalSecondaryText: {
     fontSize: 15,
     fontWeight: '500',
+  },
+  categoryPickerList: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 4,
+    marginBottom: 16,
+  },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  categoryChipIcon: {
+    marginRight: 6,
+  },
+  categoryChipText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modeSelectorContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  modeOptionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  modeOptionText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  timeStepperGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  timeUnitLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginLeft: 4,
+  },
+  timeSeparator: {
+    fontSize: 22,
+    fontWeight: '800',
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  templatesContainer: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingVertical: 4,
+    marginBottom: 16,
+  },
+  templateCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    gap: 8,
+    minWidth: 120,
+  },
+  templateIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  templateText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

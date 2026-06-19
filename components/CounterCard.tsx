@@ -22,6 +22,7 @@ import { useTheme } from '../hooks/useTheme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useTranslation } from '../hooks/useTranslation';
 import { playClickSound } from '../utils/soundManager';
+import { LinearGradient } from 'expo-linear-gradient';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_GAP = 12;
@@ -130,36 +131,69 @@ export default function CounterCard({ counter, index }: CounterCardProps) {
         delayLongPress={500}
       >
         {/* Üst kısım: renkli arka plan */}
-        <View
-          style={[
-            styles.header,
-            { backgroundColor: counter.color + '30' },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name={counter.icon as keyof typeof MaterialCommunityIcons.glyphMap}
-            size={28}
-            color={counter.color}
-          />
-          {counter.streak > 0 && (
-            <View style={styles.streakBadge}>
-              <Text style={styles.streakText}>🔥 {counter.streak}</Text>
-            </View>
-          )}
-          {counter.targetGoal !== undefined && (
-            <View style={[styles.progressBarBackground, { backgroundColor: 'rgba(0,0,0,0.06)' }]}>
-              <View
-                style={[
-                  styles.progressBarFill,
-                  {
-                    backgroundColor: counter.color,
-                    width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
-                  },
-                ]}
-              />
-            </View>
-          )}
-        </View>
+        {counter.backgroundType === 'gradient' && counter.gradientColors ? (
+          <LinearGradient
+            colors={counter.gradientColors.map((c) => c + '30') as [string, string]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.header}
+          >
+            <MaterialCommunityIcons
+              name={counter.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+              size={28}
+              color={counter.color}
+            />
+            {counter.streak > 0 && (
+              <View style={styles.streakBadge}>
+                <Text style={styles.streakText}>🔥 {counter.streak}</Text>
+              </View>
+            )}
+            {counter.targetGoal !== undefined && (
+              <View style={[styles.progressBarBackground, { backgroundColor: 'rgba(0,0,0,0.06)' }]}>
+                <View
+                  style={[
+                    styles.progressBarFill,
+                    {
+                      backgroundColor: counter.color,
+                      width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
+                    },
+                  ]}
+                />
+              </View>
+            )}
+          </LinearGradient>
+        ) : (
+          <View
+            style={[
+              styles.header,
+              { backgroundColor: counter.color + '30' },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={counter.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+              size={28}
+              color={counter.color}
+            />
+            {counter.streak > 0 && (
+              <View style={styles.streakBadge}>
+                <Text style={styles.streakText}>🔥 {counter.streak}</Text>
+              </View>
+            )}
+            {counter.targetGoal !== undefined && (
+              <View style={[styles.progressBarBackground, { backgroundColor: 'rgba(0,0,0,0.06)' }]}>
+                <View
+                  style={[
+                    styles.progressBarFill,
+                    {
+                      backgroundColor: counter.color,
+                      width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
+                    },
+                  ]}
+                />
+              </View>
+            )}
+          </View>
+        )}
 
         {/* İçerik */}
         <View style={styles.content}>
