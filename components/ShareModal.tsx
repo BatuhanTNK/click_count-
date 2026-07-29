@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Pressable,
   Dimensions,
+  Alert,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ViewShot from 'react-native-view-shot';
@@ -14,6 +15,8 @@ import * as Sharing from 'expo-sharing';
 import { Counter } from '../types';
 import { useTheme } from '../hooks/useTheme';
 import { useTranslation } from '../hooks/useTranslation';
+import { exportCounterToCSV } from '../utils/csvExporter';
+import { goalProgressPercent, hasValidGoal } from '../utils/constants';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -46,8 +49,15 @@ export default function ShareModal({ visible, onClose, counter }: ShareModalProp
     }
   };
 
-  const progressPercent = counter.targetGoal
-    ? Math.min(100, Math.round((counter.value / counter.targetGoal) * 100))
+  const handleExportCSV = async () => {
+    const success = await exportCounterToCSV(counter);
+    if (success) {
+      Alert.alert(t('settings'), t('exportCSVSuccess'));
+    }
+  };
+
+  const progressPercent = hasValidGoal(counter.targetGoal)
+    ? goalProgressPercent(counter.value, counter.targetGoal)
     : 0;
 
   return (
@@ -99,7 +109,7 @@ export default function ShareModal({ visible, onClose, counter }: ShareModalProp
               <Text style={styles.cardLabel}>{t('clicks').toUpperCase()}</Text>
 
               {/* Goals or Streak info inside card */}
-              {counter.streak > 0 || counter.targetGoal !== undefined ? (
+              {counter.streak > 0 || hasValidGoal(counter.targetGoal) ? (
                 <View style={styles.cardMetricsRow}>
                   {counter.streak > 0 && (
                     <View style={styles.cardMetric}>
@@ -107,7 +117,7 @@ export default function ShareModal({ visible, onClose, counter }: ShareModalProp
                       <Text style={styles.cardMetricLbl}>{t('streak').toUpperCase()}</Text>
                     </View>
                   )}
-                  {counter.targetGoal !== undefined && (
+                  {hasValidGoal(counter.targetGoal) && (
                     <View style={styles.cardMetric}>
                       <Text style={styles.cardMetricVal}>{progressPercent}%</Text>
                       <Text style={styles.cardMetricLbl}>{t('dailyGoal').toUpperCase()}</Text>
@@ -135,6 +145,17 @@ export default function ShareModal({ visible, onClose, counter }: ShareModalProp
               <MaterialCommunityIcons name="share-variant" size={20} color="#FFFFFF" />
               <Text style={styles.actionButtonText}>
                 {language === 'tr' ? 'Görsel Olarak Paylaş' : 'Share as Image'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionButton, { backgroundColor: '#E67E22', marginTop: 12 }]}
+              onPress={handleExportCSV}
+              activeOpacity={0.8}
+            >
+              <MaterialCommunityIcons name="file-delimited-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.actionButtonText}>
+                {t('csvExportSingle')}
               </Text>
             </TouchableOpacity>
           </View>

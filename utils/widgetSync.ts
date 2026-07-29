@@ -76,13 +76,18 @@ export async function syncCountersFromWidget(
         };
         const updatedHistory = [historyEntry, ...appCounter.history].slice(0, MAX_HISTORY_LENGTH);
 
+        // Widget her tıklamada step kadar artırır; farktan tıklama sayısını türet
+        const step = appCounter.step > 0 ? appCounter.step : 1;
+        const clickCount = diff > 0 ? Math.max(1, Math.round(diff / step)) : 0;
+
         return {
           ...appCounter,
           value: widgetValue,
           updatedAt: widgetUpdatedAt,
           streak: widgetCounter.streak ?? appCounter.streak,
           lastCompletedAt: widgetCounter.lastCompletedAt ?? appCounter.lastCompletedAt,
-          history: updatedHistory
+          history: updatedHistory,
+          totalIncrements: (appCounter.totalIncrements || 0) + clickCount
         };
       }
       return appCounter;
@@ -97,4 +102,19 @@ export async function syncCountersFromWidget(
     console.error('syncCountersFromWidget error:', error);
   }
   return false;
+}
+
+/**
+ * Sets layout configuration for the Android AppWidget (theme and size options).
+ */
+export async function setWidgetSettings(
+  theme: 'light' | 'dark' | 'gradient',
+  size: 'small' | 'medium' | 'wide'
+): Promise<void> {
+  if (Platform.OS !== 'android' || !WidgetModule) return;
+  try {
+    await WidgetModule.setWidgetSettings(theme, size);
+  } catch (error) {
+    console.error('setWidgetSettings error:', error);
+  }
 }

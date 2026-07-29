@@ -2,7 +2,8 @@
 export interface CounterHistory {
   timestamp: number;
   value: number;
-  action: 'increment' | 'decrement' | 'reset';
+  action: 'increment' | 'decrement' | 'reset' | 'auto_reset';
+  note?: string;
 }
 
 // ─── Counter ────────────────────────────────────────
@@ -27,6 +28,27 @@ export interface Counter {
   timerDuration?: number;
   backgroundType?: 'color' | 'gradient';
   gradientColors?: string[];
+  
+  // Phase 1 - Auto Reset
+  autoResetInterval?: 'none' | 'daily' | 'weekly' | 'monthly';
+  lastAutoResetAt?: number;
+
+  // Phase 1 - Milestones
+  milestones?: number[];
+  completedMilestones?: number[];
+  
+  // Pomodoro Timer Enhancements
+  breakDuration?: number;
+  sessionsPerSet?: number;
+  completedSessions?: number;
+  isOnBreak?: boolean;
+
+  // Notes & Tags
+  tags?: string[];
+  groupId?: string;
+
+  // Lifetime click count (history 200 kayıtla sınırlı olduğundan kalıcı sayaç)
+  totalIncrements?: number;
 }
 
 // ─── Theme ──────────────────────────────────────────
@@ -57,5 +79,15 @@ export interface CounterTemplate {
   categoryId: string;
   mode: 'manual' | 'timer' | 'stopwatch';
   timerDuration?: number;
+}
+
+// ─── Counter Group ──────────────────────────────────
+export interface CounterGroup {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  counterIds: string[];
+  createdAt: number;
 }
 

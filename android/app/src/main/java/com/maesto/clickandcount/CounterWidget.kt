@@ -23,6 +23,8 @@ class CounterWidget : AppWidgetProvider() {
             
             val prefs = context.getSharedPreferences("WidgetPrefs", Context.MODE_PRIVATE)
             val jsonString = prefs.getString("counters_data", null)
+            val theme = prefs.getString("widget_theme", "dark") ?: "dark"
+            val size = prefs.getString("widget_size", "medium") ?: "medium"
             
             if (jsonString != null && jsonString.isNotEmpty()) {
                 try {
@@ -39,10 +41,54 @@ class CounterWidget : AppWidgetProvider() {
                         views.setTextViewText(R.id.widget_title, name)
                         views.setTextViewText(R.id.widget_value, value.toString())
 
-                        try {
-                            views.setTextColor(R.id.widget_value, Color.parseColor(colorStr))
-                        } catch (e: Exception) {
-                            views.setTextColor(R.id.widget_value, Color.WHITE)
+                        // Apply Theme settings
+                        when (theme) {
+                            "light" -> {
+                                views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.widget_title, Color.parseColor("#1A1A1A"))
+                                views.setTextColor(R.id.widget_info, Color.parseColor("#666666"))
+                                try {
+                                    views.setTextColor(R.id.widget_value, Color.parseColor(colorStr))
+                                } catch (e: Exception) {
+                                    views.setTextColor(R.id.widget_value, Color.parseColor("#4A90D9"))
+                                }
+                                views.setTextColor(R.id.btn_increment, Color.parseColor("#1A1A1A"))
+                                views.setTextColor(R.id.btn_decrement, Color.parseColor("#1A1A1A"))
+                            }
+                            "gradient" -> {
+                                // Background matches the counter theme color itself
+                                try {
+                                    views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor(colorStr))
+                                } catch (e: Exception) {
+                                    views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#4A90D9"))
+                                }
+                                views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.widget_info, Color.parseColor("#E0E0E0"))
+                                views.setTextColor(R.id.widget_value, Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.btn_increment, Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.btn_decrement, Color.parseColor("#FFFFFF"))
+                            }
+                            else -> { // "dark"
+                                views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#1E1E1E"))
+                                views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.widget_info, Color.parseColor("#A0A0A0"))
+                                try {
+                                    views.setTextColor(R.id.widget_value, Color.parseColor(colorStr))
+                                } catch (e: Exception) {
+                                    views.setTextColor(R.id.widget_value, Color.WHITE)
+                                }
+                                views.setTextColor(R.id.btn_increment, Color.parseColor("#FFFFFF"))
+                                views.setTextColor(R.id.btn_decrement, Color.parseColor("#FFFFFF"))
+                            }
+                        }
+
+                        // Apply Size settings
+                        if (size == "small") {
+                            views.setViewVisibility(R.id.btn_decrement, android.view.View.GONE)
+                            views.setViewVisibility(R.id.widget_info, android.view.View.GONE)
+                        } else {
+                            views.setViewVisibility(R.id.btn_decrement, android.view.View.VISIBLE)
+                            views.setViewVisibility(R.id.widget_info, android.view.View.VISIBLE)
                         }
 
                         val infoText = if (targetGoal > 0) {
@@ -78,13 +124,13 @@ class CounterWidget : AppWidgetProvider() {
                         )
                         views.setOnClickPendingIntent(R.id.btn_decrement, decrementPendingIntent)
                     } else {
-                        showEmptyState(views)
+                        showEmptyState(views, theme)
                     }
                 } catch (e: Exception) {
-                    showEmptyState(views)
+                    showEmptyState(views, theme)
                 }
             } else {
-                showEmptyState(views)
+                showEmptyState(views, theme)
             }
 
             // Click container to open application
@@ -102,10 +148,31 @@ class CounterWidget : AppWidgetProvider() {
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
-        private fun showEmptyState(views: RemoteViews) {
+        private fun showEmptyState(views: RemoteViews, theme: String) {
             views.setTextViewText(R.id.widget_title, "Sayaç Yok")
             views.setTextViewText(R.id.widget_value, "0")
             views.setTextViewText(R.id.widget_info, "Uygulamaya girin")
+
+            when (theme) {
+                "light" -> {
+                    views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#FFFFFF"))
+                    views.setTextColor(R.id.widget_title, Color.parseColor("#1A1A1A"))
+                    views.setTextColor(R.id.widget_value, Color.parseColor("#4A90D9"))
+                    views.setTextColor(R.id.widget_info, Color.parseColor("#666666"))
+                }
+                "gradient" -> {
+                    views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#4A90D9"))
+                    views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
+                    views.setTextColor(R.id.widget_value, Color.parseColor("#FFFFFF"))
+                    views.setTextColor(R.id.widget_info, Color.parseColor("#E0E0E0"))
+                }
+                else -> { // "dark"
+                    views.setInt(R.id.widget_container, "setBackgroundColor", Color.parseColor("#1E1E1E"))
+                    views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
+                    views.setTextColor(R.id.widget_value, Color.parseColor("#4A90D9"))
+                    views.setTextColor(R.id.widget_info, Color.parseColor("#A0A0A0"))
+                }
+            }
         }
     }
 

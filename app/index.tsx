@@ -25,6 +25,9 @@ import { Counter } from '../types';
 import { loadOnboardingSeen } from '../utils/storage';
 import AdBanner from '../components/AdBanner';
 import { CATEGORIES } from '../utils/constants';
+import { useGroupStore } from '../store/groupStore';
+import GroupCard from '../components/GroupCard';
+import CreateGroupModal from '../components/CreateGroupModal';
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -37,13 +40,46 @@ export default function HomeScreen() {
   const [reorderVisible, setReorderVisible] = React.useState(false);
   const [checkingOnboarding, setCheckingOnboarding] = React.useState(true);
   const [selectedFilterCategoryId, setSelectedFilterCategoryId] = React.useState('all');
+  const [selectedTag, setSelectedTag] = React.useState<string | null>(null);
+  
+  // Group states
+  const [selectedGroupId, setSelectedGroupId] = React.useState<string | null>(null);
+  const [createGroupVisible, setCreateGroupVisible] = React.useState(false);
+  const [editingGroupId, setEditingGroupId] = React.useState<string | undefined>(undefined);
+
+  const loadGroups = useGroupStore((s) => s.loadGroups);
+  const groups = useGroupStore((s) => s.groups);
+
+  React.useEffect(() => {
+    loadGroups();
+  }, [loadGroups]);
+
+  const allTags = React.useMemo(() => {
+    const tagsSet = new Set<string>();
+    counters.forEach((c) => {
+      c.tags?.forEach((t) => tagsSet.add(t));
+    });
+    return Array.from(tagsSet);
+  }, [counters]);
 
   const filteredCounters = React.useMemo(() => {
-    if (selectedFilterCategoryId === 'all') return counters;
-    return counters.filter(
-      (c) => c.categoryId === selectedFilterCategoryId || (!c.categoryId && selectedFilterCategoryId === 'uncategorized')
-    );
-  }, [counters, selectedFilterCategoryId]);
+    let filtered = counters;
+    if (selectedFilterCategoryId !== 'all') {
+      filtered = filtered.filter(
+        (c) => c.categoryId === selectedFilterCategoryId || (!c.categoryId && selectedFilterCategoryId === 'uncategorized')
+      );
+    }
+    if (selectedTag) {
+      filtered = filtered.filter((c) => c.tags?.includes(selectedTag));
+    }
+    if (selectedGroupId) {
+      const activeGroup = groups.find((g) => g.id === selectedGroupId);
+      if (activeGroup) {
+        filtered = filtered.filter((c) => activeGroup.counterIds.includes(c.id));
+      }
+    }
+    return filtered;
+  }, [counters, selectedFilterCategoryId, selectedTag, selectedGroupId, groups]);
 
   React.useEffect(() => {
     if (!isLoading) {
@@ -130,6 +166,102 @@ export default function HomeScreen() {
     );
   };
 
+  const renderTagFilter = () => {
+    if (allTags.length === 0) return null;
+
+    return (
+      <View style={[styles.filterSection, { marginTop: -8, marginBottom: 16 }]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScroll}
+        >
+          {allTags.map((tag) => {
+            const isSelected = selectedTag === tag;
+            return (
+              <TouchableOpacity
+                key={tag}
+                style={[
+                  styles.filterTab,
+                  {
+                    backgroundColor: isSelected ? '#4A90D9' : colors.card,
+                    borderColor: isSelected ? '#4A90D9' : colors.border,
+                  },
+                ]}
+                onPress={() => setSelectedTag(isSelected ? null : tag)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.filterTabText,
+                    { color: isSelected ? '#FFFFFF' : colors.text },
+                  ]}
+                >
+                  #{tag}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const renderGroupsSection = () => {
+    return (
+      <View style={styles.groupsSection}>
+        <View style={styles.groupsHeader}>
+          <Text style={[styles.groupsTitle, { color: colors.text }]}>{t('groups') || 'Groups'}</Text>
+          <TouchableOpacity
+            style={styles.createGroupLink}
+            onPress={() => {
+              setEditingGroupId(undefined);
+              setCreateGroupVisible(true);
+            }}
+          >
+            <MaterialCommunityIcons name="plus" size={16} color="#4A90D9" style={{ marginRight: 2 }} />
+            <Text style={styles.createGroupLinkText}>{t('createGroup') || 'Create Group'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {groups.length === 0 ? (
+          <TouchableOpacity
+            style={[styles.emptyGroupsBox, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={() => {
+              setEditingGroupId(undefined);
+              setCreateGroupVisible(true);
+            }}
+          >
+            <MaterialCommunityIcons name="folder-plus-outline" size={20} color={colors.subtext} style={{ marginRight: 6 }} />
+            <Text style={[styles.emptyGroupsText, { color: colors.subtext }]}>
+              {t('noCountersInGroup') || 'Organize counters into groups'}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.groupsScroll}
+          >
+            {groups.map((group, index) => (
+              <GroupCard
+                key={group.id}
+                group={group}
+                index={index}
+                isSelected={selectedGroupId === group.id}
+                onPress={() => setSelectedGroupId((prev) => (prev === group.id ? null : group.id))}
+                onEdit={() => {
+                  setEditingGroupId(group.id);
+                  setCreateGroupVisible(true);
+                }}
+              />
+            ))}
+          </ScrollView>
+        )}
+      </View>
+    );
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       {/* Header */}
@@ -195,7 +327,9 @@ export default function HomeScreen() {
             <>
               <StatsPanel />
               <DailyChallengeCard />
+              {renderGroupsSection()}
               {renderCategoryFilter()}
+              {renderTagFilter()}
             </>
           }
           ListEmptyComponent={renderEmptyCategoryState}
@@ -213,6 +347,16 @@ export default function HomeScreen() {
       <ReorderCountersModal
         visible={reorderVisible}
         onClose={() => setReorderVisible(false)}
+      />
+
+      {/* Grup Oluşturma Paneli */}
+      <CreateGroupModal
+        visible={createGroupVisible}
+        groupId={editingGroupId}
+        onClose={() => {
+          setCreateGroupVisible(false);
+          setEditingGroupId(undefined);
+        }}
       />
     </View>
   );
@@ -336,5 +480,48 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  groupsSection: {
+    marginBottom: 20,
+  },
+  groupsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 10,
+  },
+  groupsTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  createGroupLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  createGroupLinkText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4A90D9',
+  },
+  groupsScroll: {
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+  },
+  emptyGroupsBox: {
+    marginHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+  },
+  emptyGroupsText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

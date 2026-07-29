@@ -58,6 +58,15 @@ export default function AddCounterScreen() {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [pendingSave, setPendingSave] = useState(false);
 
+  // Faz 1 states
+  const [autoResetInterval, setAutoResetInterval] = useState<'none' | 'daily' | 'weekly' | 'monthly'>('none');
+  const [breakMinutes, setBreakMinutes] = useState(5);
+  const [sessionsPerSet, setSessionsPerSet] = useState(4);
+
+  // Notes & Tags
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
+
   const handleSelectTemplate = useCallback((template: CounterTemplate) => {
     setSelectedTemplateId(template.id);
     setName(t(template.nameKey as any));
@@ -79,8 +88,24 @@ export default function AddCounterScreen() {
     if (template.mode === 'timer' && template.timerDuration !== undefined) {
       setTimerMinutes(Math.floor(template.timerDuration / 60));
       setTimerSeconds(template.timerDuration % 60);
+      setBreakMinutes(5);
+      setSessionsPerSet(4);
     }
+    setAutoResetInterval('none');
+    setTags([]);
   }, [t]);
+
+  const handleAddTag = useCallback(() => {
+    const trimmed = tagInput.trim().toLowerCase();
+    if (trimmed && !tags.includes(trimmed)) {
+      setTags((prev) => [...prev, trimmed]);
+      setTagInput('');
+    }
+  }, [tagInput, tags]);
+
+  const handleRemoveTag = useCallback((tagToRemove: string) => {
+    setTags((prev) => prev.filter((t) => t !== tagToRemove));
+  }, []);
 
   const { adLoaded, isUnlocking, showAd } = useRewardedAd(() => {
     unlockSlot();
@@ -106,6 +131,10 @@ export default function AddCounterScreen() {
         reminderTime: reminderEnabled ? { hour: reminderHour, minute: reminderMinute } : undefined,
         backgroundType,
         gradientColors: backgroundType === 'gradient' ? selectedGradientColors : undefined,
+        autoResetInterval,
+        breakDuration: mode === 'timer' ? breakMinutes * 60 : undefined,
+        sessionsPerSet: mode === 'timer' ? sessionsPerSet : undefined,
+        tags,
       });
       showInterstitialAd();
       if (router.canGoBack()) {
@@ -114,7 +143,7 @@ export default function AddCounterScreen() {
         router.replace('/');
       }
     }
-  }, [pendingSave, name, initialValue, step, selectedColor, selectedIcon, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors, addCounter, router]);
+  }, [pendingSave, name, initialValue, step, selectedColor, selectedIcon, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors, addCounter, router, autoResetInterval, breakMinutes, sessionsPerSet, tags]);
 
   const handleReminderToggle = useCallback(async () => {
     if (!reminderEnabled) {
@@ -158,6 +187,10 @@ export default function AddCounterScreen() {
       reminderTime: reminderEnabled ? { hour: reminderHour, minute: reminderMinute } : undefined,
       backgroundType,
       gradientColors: backgroundType === 'gradient' ? selectedGradientColors : undefined,
+      autoResetInterval,
+      breakDuration: mode === 'timer' ? breakMinutes * 60 : undefined,
+      sessionsPerSet: mode === 'timer' ? sessionsPerSet : undefined,
+      tags,
     });
 
     // Geçiş reklamını tetikle (cooldown limitli)
@@ -168,7 +201,7 @@ export default function AddCounterScreen() {
     } else {
       router.replace('/');
     }
-  }, [name, initialValue, step, selectedColor, selectedIcon, counters.length, unlockedSlots, addCounter, router, t, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors]);
+  }, [name, initialValue, step, selectedColor, selectedIcon, counters.length, unlockedSlots, addCounter, router, t, hasGoal, targetGoal, selectedCategoryId, mode, timerMinutes, timerSeconds, reminderEnabled, reminderHour, reminderMinute, backgroundType, selectedGradientColors, autoResetInterval, breakMinutes, sessionsPerSet, tags]);
 
   const handleWatchAd = useCallback(() => {
     showAd();
@@ -430,6 +463,89 @@ export default function AddCounterScreen() {
           )}
         </View>
 
+        {/* Otomatik Sıfırlama */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('autoResetLabel')}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.stepContainer}
+          >
+            {([
+              { key: 'none', label: t('autoResetNone') },
+              { key: 'daily', label: t('autoResetDaily') },
+              { key: 'weekly', label: t('autoResetWeekly') },
+              { key: 'monthly', label: t('autoResetMonthly') },
+            ] as const).map((option) => {
+              const isSelected = option.key === autoResetInterval;
+              return (
+                <TouchableOpacity
+                  key={option.key}
+                  style={[
+                    styles.stepChip,
+                    {
+                      backgroundColor: isSelected ? selectedColor : colors.card,
+                      borderColor: isSelected ? selectedColor : colors.border,
+                    },
+                  ]}
+                  onPress={() => setAutoResetInterval(option.key)}
+                >
+                  <Text
+                    style={[
+                      styles.stepChipText,
+                      { color: isSelected ? '#FFFFFF' : colors.text },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* Etiketler (Tags) */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('tags')}</Text>
+          <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', paddingRight: 8 }]}>
+            <TextInput
+              style={[styles.input, { color: colors.text, flex: 1, height: 44, borderWidth: 0 }]}
+              placeholder={t('tagPlaceholder')}
+              placeholderTextColor={colors.subtext}
+              value={tagInput}
+              onChangeText={setTagInput}
+              onSubmitEditing={handleAddTag}
+            />
+            <TouchableOpacity
+              style={[styles.addTagButton, { backgroundColor: selectedColor }]}
+              onPress={handleAddTag}
+              activeOpacity={0.8}
+            >
+              <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Tag Chips List */}
+          {tags.length > 0 && (
+            <View style={[styles.tagChipsRow, { marginTop: 10 }]}>
+              {tags.map((tag) => (
+                <View
+                  key={tag}
+                  style={[styles.tagChip, { backgroundColor: selectedColor + '20', borderColor: selectedColor }]}
+                >
+                  <Text style={[styles.tagChipText, { color: colors.text }]}>#{tag}</Text>
+                  <TouchableOpacity
+                    onPress={() => handleRemoveTag(tag)}
+                    style={styles.tagChipRemove}
+                  >
+                    <MaterialCommunityIcons name="close-circle" size={14} color={colors.subtext} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+
         {/* Takip Modu Seçimi */}
         <View style={styles.section}>
           <Text style={[styles.sectionLabel, { color: colors.subtext }]}>{t('modeLabel')}</Text>
@@ -551,6 +667,52 @@ export default function AddCounterScreen() {
                 );
               })}
             </ScrollView>
+
+            {/* Mola Süresi Ayarı */}
+            <Text style={[styles.sectionLabel, { color: colors.subtext, marginTop: 16 }]}>{t('breakDurationLabel')}</Text>
+            <View style={styles.valueRow}>
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setBreakMinutes(Math.max(1, breakMinutes - 1))}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{breakMinutes}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setBreakMinutes(breakMinutes + 1)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>{language === 'tr' ? 'dk' : 'min'}</Text>
+              </View>
+            </View>
+
+            {/* Set Başına Oturum Ayarı */}
+            <Text style={[styles.sectionLabel, { color: colors.subtext, marginTop: 16 }]}>{t('sessionsPerSetLabel')}</Text>
+            <View style={styles.valueRow}>
+              <View style={styles.timeStepperGroup}>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setSessionsPerSet(Math.max(1, sessionsPerSet - 1))}
+                >
+                  <MaterialCommunityIcons name="minus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <View style={[styles.valueDisplay, { backgroundColor: colors.card, borderColor: colors.border, minWidth: 50 }]}>
+                  <Text style={[styles.valueText, { color: colors.text }]}>{sessionsPerSet}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.valueButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => setSessionsPerSet(sessionsPerSet + 1)}
+                >
+                  <MaterialCommunityIcons name="plus" size={20} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.timeUnitLabel, { color: colors.subtext }]}>{language === 'tr' ? 'oturum' : 'sessions'}</Text>
+              </View>
+            </View>
           </View>
         )}
 
@@ -1027,5 +1189,34 @@ const styles = StyleSheet.create({
   templateText: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  addTagButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tagChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tagChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 10,
+    paddingRight: 6,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 4,
+  },
+  tagChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  tagChipRemove: {
+    padding: 2,
   },
 });

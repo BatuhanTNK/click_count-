@@ -28,6 +28,9 @@ import Confetti from '../../components/Confetti';
 import { playClickSound } from '../../utils/soundManager';
 import EditCounterModal from '../../components/EditCounterModal';
 import ShareModal from '../../components/ShareModal';
+import MilestoneCelebration from '../../components/MilestoneCelebration';
+import NoteInput from '../../components/NoteInput';
+import { goalProgressPercent, hasValidGoal } from '../../utils/constants';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -42,6 +45,7 @@ export default function CounterDetailScreen() {
   const incrementCounter = useCounterStore((s) => s.incrementCounter);
   const decrementCounter = useCounterStore((s) => s.decrementCounter);
   const resetCounter = useCounterStore((s) => s.resetCounter);
+  const updateCounter = useCounterStore((s) => s.updateCounter);
   const soundEnabled = useCounterStore((s) => s.soundEnabled);
   const selectedSound = useCounterStore((s) => s.selectedSound);
 
@@ -49,6 +53,7 @@ export default function CounterDetailScreen() {
   const [showConfetti, setShowConfetti] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
+  const [noteInputVisible, setNoteInputVisible] = useState(false);
   const prevValueRef = React.useRef(counter ? counter.value : 0);
 
   const [isTimerRunning, setIsTimerRunning] = useState(false);
@@ -56,7 +61,9 @@ export default function CounterDetailScreen() {
   const [accumulatedTime, setAccumulatedTime] = useState(0);
   const [tick, setTick] = useState(0);
 
-  const timerDuration = counter?.timerDuration || 1500;
+  const timerDuration = counter?.isOnBreak
+    ? (counter?.breakDuration || 300)
+    : (counter?.timerDuration || 1500);
 
   // Reset timer on config/id change
   useEffect(() => {
@@ -128,7 +135,7 @@ export default function CounterDetailScreen() {
     prevValueRef.current = counter.value;
 
     if (
-      counter.targetGoal !== undefined &&
+      hasValidGoal(counter.targetGoal) &&
       prevVal < counter.targetGoal &&
       counter.value >= counter.targetGoal
     ) {
@@ -155,6 +162,17 @@ export default function CounterDetailScreen() {
     );
   }, [id, incrementCounter, hapticEnabled, triggerHaptic, valueScale, soundEnabled, selectedSound]);
 
+  const handleIncrementWithNote = useCallback((note: string) => {
+    if (!id) return;
+    incrementCounter(id, note);
+    if (hapticEnabled) triggerHaptic();
+    if (soundEnabled) playClickSound(selectedSound);
+    valueScale.value = withSequence(
+      withSpring(1.12, { damping: 6, stiffness: 300 }),
+      withSpring(1, { damping: 8, stiffness: 200 })
+    );
+  }, [id, incrementCounter, hapticEnabled, triggerHaptic, valueScale, soundEnabled, selectedSound]);
+
   const handleCompleteStopwatch = useCallback(() => {
     handleIncrement();
     setIsTimerRunning(false);
@@ -170,20 +188,44 @@ export default function CounterDetailScreen() {
       setTimerStartTime(null);
       setAccumulatedTime(0);
 
-      handleIncrement();
-      setShowConfetti(true);
-      confettiTimer = setTimeout(() => setShowConfetti(false), 5000);
+      const isBreak = counter.isOnBreak || false;
+      if (!isBreak) {
+        // Work session completed
+        const nextSessions = (counter.completedSessions || 0) + 1;
+        const totalSetSessions = counter.sessionsPerSet || 4;
 
-      Alert.alert(
-        t('timerFinishedTitle'),
-        t('timerFinishedMessage', { name: counter.name }),
-        [{ text: t('close') || 'OK' }]
-      );
+        handleIncrement();
+        setShowConfetti(true);
+        confettiTimer = setTimeout(() => setShowConfetti(false), 5000);
+
+        useCounterStore.getState().updateCounter(counter.id, {
+          isOnBreak: true,
+          completedSessions: nextSessions,
+        });
+
+        const isLongBreak = nextSessions % totalSetSessions === 0;
+        Alert.alert(
+          isLongBreak ? t('longBreak') : t('onBreak'),
+          isLongBreak ? t('pomodoroSetComplete') : t('pomodoroWorkComplete'),
+          [{ text: t('close') || 'OK' }]
+        );
+      } else {
+        // Break session completed
+        useCounterStore.getState().updateCounter(counter.id, {
+          isOnBreak: false,
+        });
+
+        Alert.alert(
+          t('workSession'),
+          t('pomodoroBreakComplete'),
+          [{ text: t('close') || 'OK' }]
+        );
+      }
     }
     return () => {
       if (confettiTimer) clearTimeout(confettiTimer);
     };
-  }, [activeSeconds, counter, isTimerRunning, handleIncrement, t]);
+  }, [activeSeconds, counter, isTimerRunning, handleIncrement, t, language]);
 
   const handleDecrement = useCallback(() => {
     if (!id) return;
@@ -239,7 +281,7 @@ export default function CounterDetailScreen() {
     if (timestamp >= today.getTime()) {
       return `${hours}:${minutes}`;
     } else if (timestamp >= yesterday.getTime()) {
-      return language === 'tr' ? `Dün ${hours}:${minutes}` : `Yesterday ${hours}:${minutes}`;
+      return `${t('yesterday')} ${hours}:${minutes}`;
     } else {
       const day = String(date.getDate()).padStart(2, '0');
       const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -359,19 +401,35 @@ export default function CounterDetailScreen() {
               <Text style={styles.totalLabel}>
                 {counter.mode === 'timer' ? t('modeTimer') : t('modeStopwatch')} • {counter.value} {t('clicks')}
               </Text>
+              {counter.mode === 'timer' && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 }}>
+                  <MaterialCommunityIcons 
+                    name={(counter.isOnBreak ? "coffee" : "timer-outline") as any} 
+                    size={16} 
+                    color="#FFFFFF" 
+                  />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#FFFFFF' }}>
+                    {counter.isOnBreak ? t('onBreak') : t('workSession')}
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: 'rgba(255,255,255,0.7)' }}>
+                    • {counter.completedSessions || 0}/{counter.sessionsPerSet || 4} {t('sessionCount')}
+                  </Text>
+                </View>
+              )}
             </>
           )}
 
           <BigClickArea
             color="#FFFFFF"
             onPress={counter.mode === 'manual' ? handleIncrement : handleTimerPress}
+            onLongPress={counter.mode === 'manual' ? () => setNoteInputVisible(true) : undefined}
             isRunning={isTimerRunning}
             mode={counter.mode}
           />
         </View>
 
         {/* 🎯 Günlük Hedef & Seri Kartı */}
-        {counter.targetGoal !== undefined && (
+        {hasValidGoal(counter.targetGoal) && (
           <View style={[styles.statsCard, { backgroundColor: 'rgba(255,255,255,0.15)' }]}>
             <View style={styles.goalHeader}>
               <Text style={styles.sectionTitle}>{t('dailyGoal')}</Text>
@@ -385,17 +443,63 @@ export default function CounterDetailScreen() {
               <Text style={styles.goalProgressText}>
                 {t('progress', { current: counter.value, target: counter.targetGoal })}
               </Text>
-              <View style={[styles.goalProgressBarBackground, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+              <View style={[styles.goalProgressBarBackground, { backgroundColor: 'rgba(255,255,255,0.2)', position: 'relative' }]}>
                 <View
                   style={[
                     styles.goalProgressBarFill,
                     {
                       backgroundColor: '#FFFFFF',
-                      width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
+                      width: `${goalProgressPercent(counter.value, counter.targetGoal)}%`,
                     },
                   ]}
                 />
+                {/* Milestone Indicators on Progress Bar */}
+                {counter.milestones && counter.milestones.map((milestone, idx) => {
+                  const percent = goalProgressPercent(milestone, counter.targetGoal);
+                  const isCompleted = counter.completedMilestones?.includes(milestone);
+                  return (
+                    <View
+                      key={idx}
+                      style={{
+                        position: 'absolute',
+                        left: `${percent}%`,
+                        top: 0,
+                        bottom: 0,
+                        width: 2,
+                        backgroundColor: isCompleted ? '#FFE082' : 'rgba(255, 255, 255, 0.4)',
+                        zIndex: 2,
+                      }}
+                    />
+                  );
+                })}
               </View>
+
+              {/* Milestone Checklist */}
+              {counter.milestones && counter.milestones.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
+                  {counter.milestones.map((milestone, idx) => {
+                    const isCompleted = counter.completedMilestones?.includes(milestone);
+                    return (
+                      <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <MaterialCommunityIcons 
+                          name={isCompleted ? "check-circle" : "circle-outline"} 
+                          size={14} 
+                          color={isCompleted ? '#FFE082' : 'rgba(255, 255, 255, 0.5)'} 
+                        />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '600',
+                            color: isCompleted ? '#FFE082' : 'rgba(255, 255, 255, 0.6)',
+                          }}
+                        >
+                          {milestone}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {counter.value >= counter.targetGoal && (
                 <Text style={styles.goalSuccessText}>
                   {t('goalReached')}
@@ -432,33 +536,43 @@ export default function CounterDetailScreen() {
             <Text style={styles.noActivityText}>{t('noActivity')}</Text>
           ) : (
             recentHistory.map((item, idx) => (
-              <View key={idx} style={styles.historyItem}>
-                <View style={styles.historyLeft}>
-                  <MaterialCommunityIcons
-                    name={
-                      item.action === 'increment'
-                        ? 'plus-circle-outline'
-                        : item.action === 'decrement'
-                        ? 'minus-circle-outline'
-                        : 'refresh-circle'
-                    }
-                    size={20}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.historyActionText} numberOfLines={1}>
-                    {t(
-                      item.action === 'increment'
-                        ? 'actionIncrement'
-                        : item.action === 'decrement'
-                        ? 'actionDecrement'
-                        : 'actionReset',
-                      { val: item.value }
-                    )}
+              <View key={idx} style={[styles.historyItem, { flexDirection: 'column', alignItems: 'stretch', paddingVertical: 12 }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={styles.historyLeft}>
+                    <MaterialCommunityIcons
+                      name={
+                        item.action === 'increment'
+                          ? 'plus-circle-outline'
+                          : item.action === 'decrement'
+                          ? 'minus-circle-outline'
+                          : 'refresh-circle'
+                      }
+                      size={20}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.historyActionText} numberOfLines={1}>
+                      {t(
+                        item.action === 'increment'
+                          ? 'actionIncrement'
+                          : item.action === 'decrement'
+                          ? 'actionDecrement'
+                          : 'actionReset',
+                        { val: item.value }
+                      )}
+                    </Text>
+                  </View>
+                  <Text style={styles.historyTimeText}>
+                    {formatTime(item.timestamp)}
                   </Text>
                 </View>
-                <Text style={styles.historyTimeText}>
-                  {formatTime(item.timestamp)}
-                </Text>
+                {item.note ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 28, marginTop: 4 }}>
+                    <MaterialCommunityIcons name="note-text" size={12} color="rgba(255,255,255,0.7)" />
+                    <Text style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', marginLeft: 4, fontStyle: 'italic' }}>
+                      {item.note}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             ))
           )}
@@ -542,6 +656,9 @@ export default function CounterDetailScreen() {
       {/* Confetti Overlay */}
       {showConfetti && <Confetti />}
 
+      {/* Milestone Celebration Overlay */}
+      <MilestoneCelebration />
+
       {/* Edit Counter Modal */}
       <EditCounterModal
         visible={editModalVisible}
@@ -554,6 +671,14 @@ export default function CounterDetailScreen() {
         visible={shareVisible}
         onClose={() => setShareVisible(false)}
         counter={counter}
+      />
+
+      {/* Note Input Modal */}
+      <NoteInput
+        visible={noteInputVisible}
+        onClose={() => setNoteInputVisible(false)}
+        onSubmit={handleIncrementWithNote}
+        themeColor={counter.color}
       />
     </View>
   );

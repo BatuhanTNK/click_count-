@@ -30,5 +30,15 @@
         <data android:scheme="exp+click-and-count"/>
       </intent-filter>
     </activity>
+    
+    <receiver android:name=".CounterWidget" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="com.maesto.clickandcount.ACTION_WIDGET_INCREMENT" />
+        <action android:name="com.maesto.clickandcount.ACTION_WIDGET_DECREMENT" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider"
+                 android:resource="@xml/counter_widget_info" />
+    </receiver>
   </application>
 </manifest>

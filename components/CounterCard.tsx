@@ -23,6 +23,7 @@ import { useHaptics } from '../hooks/useHaptics';
 import { useTranslation } from '../hooks/useTranslation';
 import { playClickSound } from '../utils/soundManager';
 import { LinearGradient } from 'expo-linear-gradient';
+import { goalProgressPercent, hasValidGoal } from '../utils/constants';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_GAP = 12;
@@ -148,14 +149,14 @@ export default function CounterCard({ counter, index }: CounterCardProps) {
                 <Text style={styles.streakText}>🔥 {counter.streak}</Text>
               </View>
             )}
-            {counter.targetGoal !== undefined && (
+            {hasValidGoal(counter.targetGoal) && (
               <View style={[styles.progressBarBackground, { backgroundColor: 'rgba(0,0,0,0.06)' }]}>
                 <View
                   style={[
                     styles.progressBarFill,
                     {
                       backgroundColor: counter.color,
-                      width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
+                      width: `${goalProgressPercent(counter.value, counter.targetGoal)}%`,
                     },
                   ]}
                 />
@@ -179,14 +180,14 @@ export default function CounterCard({ counter, index }: CounterCardProps) {
                 <Text style={styles.streakText}>🔥 {counter.streak}</Text>
               </View>
             )}
-            {counter.targetGoal !== undefined && (
+            {hasValidGoal(counter.targetGoal) && (
               <View style={[styles.progressBarBackground, { backgroundColor: 'rgba(0,0,0,0.06)' }]}>
                 <View
                   style={[
                     styles.progressBarFill,
                     {
                       backgroundColor: counter.color,
-                      width: `${Math.min(100, (counter.value / counter.targetGoal) * 100)}%`,
+                      width: `${goalProgressPercent(counter.value, counter.targetGoal)}%`,
                     },
                   ]}
                 />

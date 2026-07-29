@@ -25,21 +25,21 @@ export const ACHIEVEMENTS: Achievement[] = [
     titleKey: 'achievementTen',
     descKey: 'achievementTenDesc',
     icon: 'numeric-10-box-outline',
-    conditionDesc: 'Reach 10 on any counter',
+    conditionDesc: 'Make 10 clicks on any counter',
   },
   {
     id: 'century',
     titleKey: 'achievementHundred',
     descKey: 'achievementHundredDesc',
     icon: 'numeric-99-plus-box-outline',
-    conditionDesc: 'Reach 100 on any counter',
+    conditionDesc: 'Make 100 clicks on any counter',
   },
   {
     id: 'millennial',
     titleKey: 'achievementThousand',
     descKey: 'achievementThousandDesc',
     icon: 'trophy-award',
-    conditionDesc: 'Reach 1000 on any counter',
+    conditionDesc: 'Make 1000 clicks on any counter',
   },
   {
     id: 'week_streak',
@@ -129,16 +129,19 @@ export const useAchievementStore = create<AchievementStore>((set, get) => ({
 
     // Check individual counter conditions
     counters.forEach((c) => {
+      // Lifetime click count (history 200 kayıtla sınırlı olduğundan kalıcı alan kullanılır)
+      const clicks = c.totalIncrements ?? c.history.filter((h) => h.action === 'increment').length;
+
       // 3. Decade (10 clicks)
-      if (c.value >= 10) {
+      if (clicks >= 10) {
         unlock('decade');
       }
       // 4. Century (100 clicks)
-      if (c.value >= 100) {
+      if (clicks >= 100) {
         unlock('century');
       }
       // 5. Millennial (1000 clicks)
-      if (c.value >= 1000) {
+      if (clicks >= 1000) {
         unlock('millennial');
       }
       // 6. Week Streak (7 days)

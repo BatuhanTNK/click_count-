@@ -40,6 +40,33 @@ class WidgetModule(reactContext: ReactApplicationContext) : ReactContextBaseJava
     }
 
     @ReactMethod
+    fun setWidgetSettings(theme: String, size: String, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("WidgetPrefs", Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("widget_theme", theme)
+                .putString("widget_size", size)
+                .apply()
+
+            // Update all widgets
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val thisWidget = ComponentName(context, CounterWidget::class.java)
+            val appWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            
+            val intent = Intent(context, CounterWidget::class.java).apply {
+                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
+            }
+            context.sendBroadcast(intent)
+            
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("WIDGET_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun getCounters(promise: Promise) {
         try {
             val context = reactApplicationContext

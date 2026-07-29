@@ -125,6 +125,18 @@ export const STEP_OPTIONS: number[] = [1, 2, 5, 10, 25, 50, 100];
 export const MAX_FREE_COUNTERS = 3;
 export const MAX_HISTORY_LENGTH = 200;
 
+// ─── Hedef Yardımcıları ───────────────────────────────
+// targetGoal yalnızca tanımlı VE pozitif olduğunda geçerlidir.
+// 0 değeri "hedef yok" anlamına gelir (progress hesabında NaN oluşmasını engeller).
+export const hasValidGoal = (targetGoal: number | undefined): targetGoal is number =>
+  typeof targetGoal === 'number' && targetGoal > 0;
+
+// Hedefe göre ilerleme yüzdesi (0-100). Geçersiz hedefte 0 döner.
+export const goalProgressPercent = (value: number, targetGoal: number | undefined): number => {
+  if (!hasValidGoal(targetGoal)) return 0;
+  return Math.min(100, Math.round((value / targetGoal) * 100));
+};
+
 // ─── Tema Renkleri ────────────────────────────────────
 export const LIGHT_THEME: ThemeColors = {
   background: '#F5F5F5',

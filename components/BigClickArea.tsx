@@ -25,6 +25,7 @@ interface RippleData {
 interface BigClickAreaProps {
   color: string;
   onPress: () => void;
+  onLongPress?: () => void;
   isRunning?: boolean;
   mode?: 'manual' | 'timer' | 'stopwatch';
 }
@@ -67,7 +68,7 @@ function Ripple({ x, y, color, onDone }: {
 }
 
 // ─── BigClickArea Component ─────────────────────────
-export default function BigClickArea({ color, onPress, isRunning, mode }: BigClickAreaProps) {
+export default function BigClickArea({ color, onPress, onLongPress, isRunning, mode }: BigClickAreaProps) {
   const [ripples, setRipples] = useState<RippleData[]>([]);
   const rippleId = React.useRef(0);
 
@@ -112,6 +113,7 @@ export default function BigClickArea({ color, onPress, isRunning, mode }: BigCli
       <Pressable
         style={styles.pressable}
         onPress={handlePress}
+        onLongPress={onLongPress}
       >
         <View style={styles.rippleContainer}>
           {ripples.map((ripple) => (
